@@ -2,6 +2,8 @@
 
 Part A of phase 09. **No installer was built on this machine.** This file was written on macOS. A Windows `.exe` has to be produced on Windows. Do not treat a missing file as a finished setup program.
 
+The desktop shell is **Electron 22.3.27**. That is the last Electron release that starts on Windows 7, Windows 8, and Windows 8.1. Electron 23 and later do not run on those systems, so do not upgrade Electron while those PCs are still in use.
+
 The installed app is version **0.1.0**. It speaks Alembic revision **0006_sync_state** and sync `schema_version` **1**. `/health` reports those three values. If the SQLite file is already at a revision this build does not know, the API refuses to start and does not change the file.
 
 ## Development, unchanged

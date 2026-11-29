@@ -1146,16 +1146,13 @@ label span.field-title {
 }
 
 .field-grid > label {
-  display: grid;
-  grid-row: span 3;
-  grid-template-rows: subgrid;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
   margin-bottom: 12px;
 }
 
-.field-grid > label .field-title,
 .field-grid > label .field-hint {
-  margin-bottom: 0;
+  min-height: 2.8em;
 }
 
 .form-grid .full {

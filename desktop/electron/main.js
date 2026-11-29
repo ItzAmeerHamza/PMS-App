@@ -121,7 +121,7 @@ ipcMain.handle("pharmacare:print", async (event) => {
   const contents = event.sender;
   let printers = [];
   try {
-    printers = await contents.getPrintersAsync();
+    printers = typeof contents.getPrintersAsync === "function" ? await contents.getPrintersAsync() : contents.getPrinters();
   } catch {
     return { ok: false, error: "The printer did not accept this page" };
   }
