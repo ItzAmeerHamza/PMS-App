@@ -1,6 +1,6 @@
 {
   "name": "pharmacare-desktop",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "PharmaCare desktop app for inventory and prescriptions",
   "author": "Thirumalai",
@@ -15,7 +15,7 @@
   "build": {
     "appId": "com.shouabay.pharmacy-manager",
     "productName": "Pharmacy Manager",
-    "artifactName": "PharmacyManager-Setup-${version}.${ext}",
+    "artifactName": "PharmacyManager-Setup-${version}-${arch}.${ext}",
     "directories": { "output": "release" },
     "files": ["dist/**/*", "electron/**/*", "package.json"],
     "extraResources": [
