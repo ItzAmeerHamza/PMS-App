@@ -121,7 +121,7 @@ OWNER_PASSWORD='<at least 12 characters>' .venv/bin/python -m app.cli create-own
 .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8800
 ```
 
-API docs: `http://127.0.0.1:8800/docs`. Owner sign-in is a password step and then a TOTP code (`GET /api/v1/owner/csrf`, then `POST /api/v1/owner/login`, then `POST /api/v1/owner/totp`). The first sign-in shows an authenticator key. Register a shop and issue a device token as in `docs/RAILWAY_DEPLOYMENT.md`.
+API docs: `http://127.0.0.1:8800/docs`. Owner sign-in is a password (`GET /api/v1/owner/csrf`, then `POST /api/v1/owner/login`). Register a shop and issue a device token as in `docs/RAILWAY_DEPLOYMENT.md`.
 
 ## Owner dashboard (`dashboard/`)
 

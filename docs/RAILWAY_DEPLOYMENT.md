@@ -38,11 +38,14 @@ Example with placeholders only. Never commit real values.
 ```env
 DATABASE_URL=${{Postgres.DATABASE_URL}}
 OWNER_SESSION_HOURS=12
+COOKIE_SECURE=true
 MAX_EVENTS_PER_PUSH=500
-CORS_ORIGINS=https://<your-dashboard>.vercel.app
+CORS_ORIGINS=
 ```
 
-`CORS_ORIGINS` stays empty until the owner dashboard (phase 08) exists. Shop devices do not need CORS.
+The operator must supply `DATABASE_URL` (the Railway Postgres reference) and, once, `OWNER_PASSWORD` for `create-owner`. Do not put the owner password or any device token in the service variables after that. `COOKIE_SECURE=true` marks the cloud session cookie Secure. Leave `CORS_ORIGINS` empty: the dashboard server calls this API, and the browser does not. Shop devices do not need CORS.
+
+Commercial use likely needs a paid Railway plan. A free or trial plan is not a reliability guarantee.
 
 There are no other secrets in the service. Device secrets and owner passwords are stored hashed in PostgreSQL, never in variables.
 
@@ -64,7 +67,7 @@ Run once after the first deploy, from a Railway shell (`railway run` or the serv
 OWNER_PASSWORD='<a long password>' python -m app.cli create-owner --email owner@example.com
 ```
 
-Minimum 12 characters. The first sign-in (the dashboard, or `POST /api/v1/owner/login` then `POST /api/v1/owner/totp`) shows an authenticator key once. Later sign-ins ask for the 6-digit code. Set `COOKIE_SECURE=true` on Railway.
+Minimum 12 characters. Sign-in is that password (`POST /api/v1/owner/login` after `GET /api/v1/owner/csrf`). Set `COOKIE_SECURE=true` on Railway.
 
 ## Registering a shop and its device
 
@@ -83,7 +86,6 @@ Minimum 12 characters. The first sign-in (the dashboard, or `POST /api/v1/owner/
 
 ## Before going live (not done)
 
-- Owner TOTP, HTTP-only cookie sessions, and CSRF protection (phase 08).
-- Rate limiting on `/api/v1/owner/login` and `/api/v1/sync/push`.
+- Rate limiting on `/api/v1/sync/push`. Owner login is already limited, and the owner session cookie is HTTP-only.
 - Confirm Pakistani health-record and data-protection requirements for storing patient data in the cloud region chosen (see `PRD.md`, compliance note).
 - Load test with realistic batch sizes.

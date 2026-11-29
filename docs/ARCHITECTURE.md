@@ -134,18 +134,17 @@ Since phase 03 the Inventory page has a **Stock** panel (`desktop/src/components
 | Schema changes | Alembic, `upgrade head` on startup, backup before a pending migration. **Done in phase 02.** | Same. |
 | Identity | Integer primary keys plus `public_id` UUIDs on pharmacies, medicines, batches, patients, prescriptions, prescription items; `version` on medicines, patients, prescriptions. **Done in phase 02.** | Sales and movements get ids in later phases. |
 | Stock | Batches and FIFO kept. Every quantity change writes a `stock_movements` row in the same transaction (`change_batch_quantity`). **Done in phase 03.** | Keep batches and FIFO. Add an append-only stock movement for every quantity change. |
-| Auth | Shop manager session token (random hex, 14 days, in `staff_sessions`). Argon2id. First-run setup with a chosen password; no default account. Old PBKDF2 hashes upgrade on sign-in. Logins and writes are audited. **Done in phase 02.** | Owner auth is separate and adds TOTP. |
+| Auth | Shop manager: Argon2id, hashed session token, 12-hour session, 8-hour idle timeout, recovery code. Electron keeps the raw token in the main process for one run. See `docs/LOCAL_AUTHENTICATION.md`. | Owner auth is a separate password on the cloud API. |
 | Sync | Transactional `sync_outbox` (phase 06) plus a background worker, bootstrap, device-code file, and desktop indicator. **Done in phase 07 Part B.** Uploads only when a device code and a cloud address exist. | Same. Deploy the cloud when the owner asks. |
 | Cloud | `cloud-api/`: FastAPI + SQLAlchemy + Alembic on PostgreSQL. Sync ingest (`POST /api/v1/sync/push`, device credentials), owner login, shop and device management, six read-only admin routes. Tested on local PostgreSQL. **Not deployed** (`docs/RAILWAY_DEPLOYMENT.md`). Done in phase 07 Part A. | Deployed on Railway after an explicit go-ahead. |
-| Owner UI | `dashboard/`: Next.js owner app. Read-only shops, inventory, patients, prescriptions, and sync freshness. TOTP sign-in. Session cookie is HttpOnly on the Next.js origin. **Not deployed** (`docs/VERCEL_DEPLOYMENT.md`). Done in phase 08. | Deploy on Vercel after an explicit go-ahead. |
-| Packaging | Root `package.json` builds the unused "My Store" app. Live desktop has no electron-builder config. Fonts load from Google. | PyInstaller + electron-builder + NSIS for PharmaCare. Fonts bundled. |
-| Tests | `backend/tests/` (pytest), 99 tests after phase 07 Part B. `cloud-api/tests/` 27 tests on PostgreSQL. No desktop tests. | Automated tests per phase. PostgreSQL for cloud integration tests. |
+| Owner UI | `dashboard/`: Next.js owner app. Read-only shops, inventory, patients, prescriptions, and sync freshness. Password sign-in. Session cookie is HttpOnly on the Next.js origin. **Not deployed** (`docs/VERCEL_DEPLOYMENT.md`). Done in phase 08. | Deploy on Vercel after an explicit go-ahead. |
+| Packaging | Scripts and electron-builder NSIS config are in place (`docs/WINDOWS_PACKAGING.md`). No Windows installer has been built. Fonts still load from Google. | Build `PharmacyManager-Setup-0.1.0.exe` on Windows. Fonts bundled. |
+| Tests | `backend/tests/` (pytest), 108 passed on 29 Nov 2026. `cloud-api/tests/` on PostgreSQL. No desktop tests. | Automated tests per phase. PostgreSQL for cloud integration tests. |
 
 ## Local request path
 
-1. React calls `desktop/src/api/client.js`.
-2. The client sends `Authorization: Bearer` from `localStorage` key `pharmacare_token`.
-3. `require_store_manager` in `backend/src/api/main.py` checks `staff_sessions` for every path under `/api/v1` except `/api/v1/auth/login`. `/`, `/health`, and the docs pages are public.
+1. React calls `desktop/src/api/client.js`. Inside Electron the call goes through the main process, which attaches the session token. The token is not stored in `localStorage`.
+2. `require_store_manager` in `backend/src/api/main.py` checks the hashed session for every path under `/api/v1` except setup, login, and recovery. `/`, `/health`, and the docs pages are public. A packaged launch also requires the per-launch secret.
 4. Routers call service functions, which commit through `business_transaction`. The middleware also records the signed-in manager's `pharmacy_id`. Patient routes (phase 04) and prescription routes (phase 05) enforce it through `backend/src/core/scope.py`. Inventory and billing routes still take `pharmacy_id` from the query or body and trust it; with one pharmacy per database this is harmless, but it should be enforced the same way before multi-pharmacy use.
 
 UI components must not open SQLite. New writes go through the service layer so a later phase can insert an outbox row in the same transaction.

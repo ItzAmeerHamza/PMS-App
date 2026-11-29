@@ -1,10 +1,11 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { api, getToken, setToken } from "../api/client";
+import { api, setToken } from "../api/client";
 
 const SessionContext = createContext(null);
 
 export function SessionProvider({ children }) {
   const [staff, setStaff] = useState(null);
+  const [pending, setPending] = useState(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -13,10 +14,6 @@ export function SessionProvider({ children }) {
       setReady(true);
     }
     window.addEventListener("pharmacare-unauthorized", onUnauthorized);
-    if (!getToken()) {
-      setReady(true);
-      return () => window.removeEventListener("pharmacare-unauthorized", onUnauthorized);
-    }
     api
       .me()
       .then(setStaff)
@@ -28,18 +25,31 @@ export function SessionProvider({ children }) {
     return () => window.removeEventListener("pharmacare-unauthorized", onUnauthorized);
   }, []);
 
-  async function login(username, password) {
-    const session = await api.login(username, password);
-    setToken(session.token);
+  function holdForRecovery(session) {
+    if (session.token) setToken(session.token);
+    if (session.recovery_code) {
+      setPending(session);
+      return session;
+    }
     setStaff(session);
     return session;
   }
 
+  async function login(username, password) {
+    return holdForRecovery(await api.login(username, password));
+  }
+
   async function setup(body) {
-    const session = await api.setup(body);
-    setToken(session.token);
-    setStaff(session);
-    return session;
+    return holdForRecovery(await api.setup(body));
+  }
+
+  async function recover(username, recoveryCode, newPassword) {
+    return holdForRecovery(await api.recover(username, recoveryCode, newPassword));
+  }
+
+  function acceptRecovery() {
+    if (pending) setStaff(pending);
+    setPending(null);
   }
 
   async function logout() {
@@ -50,9 +60,10 @@ export function SessionProvider({ children }) {
     }
     setToken("");
     setStaff(null);
+    setPending(null);
   }
 
-  return <SessionContext.Provider value={{ staff, ready, login, setup, logout }}>{children}</SessionContext.Provider>;
+  return <SessionContext.Provider value={{ staff, pending, ready, login, setup, recover, acceptRecovery, logout }}>{children}</SessionContext.Provider>;
 }
 
 export function useSession() {

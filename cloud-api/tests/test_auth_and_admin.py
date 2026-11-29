@@ -73,7 +73,6 @@ def test_owner_login_logout_and_password_rules(client, owner_headers, db_engine)
     assert client.post("/api/v1/owner/login", json=OWNER).status_code == 403
     stored = sql(db_engine, "SELECT password_hash FROM owners")[0][0]
     assert stored.startswith("$argon2id$") and OWNER["password"] not in stored
-    assert sql(db_engine, "SELECT totp_secret IS NOT NULL FROM owners") == [(True,)]
     assert client.post("/api/v1/owner/logout", headers=owner_headers).status_code == 204
     assert client.get("/api/v1/admin/shops", headers=owner_headers).status_code == 401
 
@@ -91,8 +90,8 @@ def test_create_owner_command(client, db_engine, monkeypatch, capsys):
 
     started = client.post("/api/v1/owner/login", headers=csrf_headers(client),
                           json={"email": "cli@example.test", "password": "a-long-cli-password"})
-    assert started.status_code == 200 and started.json()["status"] == "enroll"
-    assert "token" not in started.json()
+    assert started.status_code == 200 and started.json()["status"] == "ok"
+    assert started.json()["token"].startswith("pco_")
 
 
 def test_admin_reads_paginate_and_filter_by_shop(client, make_shop, owner_headers):

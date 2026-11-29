@@ -57,6 +57,11 @@ a {
   min-height: 100%;
 }
 
+.app-shell:has(.fit-page) {
+  height: 100%;
+  overflow: hidden;
+}
+
 .sidebar {
   background: linear-gradient(180deg, #0b4d47 0%, #0a3b37 100%);
   color: #e8f6f3;
@@ -69,18 +74,69 @@ a {
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  padding: 4px 8px 22px;
+  margin: 0 4px 18px;
+  padding: 0 4px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.brand-mark,
+.manager-mark,
+.nav-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.app-logo {
+  display: block;
+  width: min(100%, 210px);
+  height: auto;
+  margin: 0 auto 14px;
+}
+
+.sidebar .app-logo {
+  width: 100%;
+  max-width: none;
+  margin: 0 0 16px;
+  padding: 14px 16px 12px;
+  background: #f7fbf8;
+  border-radius: 16px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+}
+
+.login-card .app-logo {
+  width: min(100%, 240px);
+  margin-bottom: 8px;
 }
 
 .brand-mark {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: #1a9b8e;
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  overflow: hidden;
+  background: #04140f;
+  color: white;
+}
+
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.brand-mark svg,
+.manager-mark svg,
+.nav-icon svg,
+.sign-out svg,
+.top-nav-end .btn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .brand h1 {
@@ -102,16 +158,47 @@ a {
   gap: 6px;
 }
 
-.nav a {
-  padding: 11px 12px;
-  border-radius: 10px;
+.nav a.nav-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
   color: #d5ebe7;
 }
 
-.nav a.active,
-.nav a:hover {
-  background: rgba(255, 255, 255, 0.1);
+.nav-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.nav a.nav-link:hover {
+  background: rgba(255, 255, 255, 0.08);
   color: white;
+}
+
+.nav a.nav-link.active {
+  background: rgba(255, 255, 255, 0.14);
+  color: white;
+}
+
+.nav a.nav-link.active .nav-icon {
+  background: #e7f6f2;
+  color: var(--teal-dark);
+}
+
+.nav a.nav-link.active::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 3px;
+  background: #9ee0d4;
 }
 
 .sidebar-foot {
@@ -181,21 +268,46 @@ a {
   color: #b91c1c;
 }
 
-.sidebar-foot strong {
-  display: block;
+.manager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
 }
 
+.manager-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e8f6f3;
+}
+
+.sidebar-foot strong {
+  display: block;
+  font-size: 14px;
+}
+
+.sidebar-foot .manager span,
 .sidebar-foot span {
   color: #b7d8d3;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .sign-out {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   margin-top: 12px;
   width: 100%;
   background: transparent;
   color: #e8f6f3;
   border-color: rgba(255, 255, 255, 0.2);
+}
+
+html[dir="rtl"] .sign-out svg {
+  transform: scaleX(-1);
 }
 
 .lang-switch {
@@ -247,10 +359,24 @@ a {
   gap: 6px;
 }
 
-.top-nav a {
+.top-nav a.nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px 12px;
   border-radius: 999px;
   color: var(--ink);
+}
+
+.top-nav .nav-icon {
+  width: auto;
+  height: auto;
+  background: none;
+}
+
+.top-nav .nav-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 .top-nav a.active,
@@ -269,6 +395,12 @@ a {
   align-items: center;
   gap: 10px;
   margin-inline-start: auto;
+}
+
+.top-nav-end .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .top-nav-end .lang-switch {
@@ -291,11 +423,6 @@ a {
   padding: 28px;
 }
 
-.login-card .brand-mark {
-  background: var(--teal);
-  color: white;
-}
-
 .login-card h1 {
   margin: 14px 0 6px;
 }
@@ -308,6 +435,62 @@ a {
 
 .login-card .login-meta + .login-meta {
   margin-bottom: 12px;
+}
+
+.password-field {
+  position: relative;
+  display: block;
+}
+
+.password-field .input {
+  width: 100%;
+  padding-right: 44px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  transform: translateY(-50%);
+}
+
+.password-toggle svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.password-toggle:hover {
+  color: var(--ink);
+  background: #eef3f1;
+}
+
+.login-card .btn + .btn {
+  margin-top: 12px;
+}
+
+.recovery-code {
+  font-family: ui-monospace, monospace;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+  background: var(--panel-2, #f4f7f6);
+  border-radius: 10px;
+  padding: 12px;
 }
 
 .login-card p {
@@ -345,6 +528,106 @@ a {
   padding: 28px 32px 40px;
 }
 
+.main:has(.fit-page) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 16px 24px 12px;
+}
+
+.fit-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fit-page .page-head {
+  flex: none;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.fit-page .page-head h2 {
+  font-size: 22px;
+  margin-bottom: 2px;
+}
+
+.fit-page .page-head p {
+  font-size: 13px;
+}
+
+.fit-page .error {
+  flex: none;
+  padding: 0 0 8px;
+}
+
+.med-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+
+.table-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.med-table th,
+.med-table td {
+  padding: 5px 8px;
+  vertical-align: middle;
+}
+
+.med-table thead th {
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 1;
+}
+
+.med-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.med-title .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.med-meta {
+  max-width: 520px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.med-table .action-group {
+  flex-wrap: nowrap;
+}
+
+.med-table .action-group .btn {
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.med-panel .pager {
+  flex: none;
+}
+
 .page-head {
   display: flex;
   justify-content: space-between;
@@ -352,6 +635,28 @@ a {
   gap: 16px 24px;
   margin-bottom: 22px;
   flex-wrap: wrap;
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 6px 12px;
+}
+
+.back-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+html[dir="rtl"] .back-btn svg {
+  transform: scaleX(-1);
 }
 
 .page-head h2 {
@@ -413,6 +718,48 @@ a {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 14px;
   margin-bottom: 18px;
+}
+
+.dash-stats {
+  flex: none;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.dash-stats .stat-card {
+  padding: 10px 14px;
+}
+
+.dash-stats .stat-card strong {
+  margin-top: 2px;
+  font-size: 22px;
+}
+
+.dash-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.dash-body .two-col {
+  min-height: 0;
+}
+
+.dash-panel {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dash-panel h3 {
+  flex: none;
+}
+
+.dash-panel .empty {
+  padding: 12px 8px;
 }
 
 .stat-card,
@@ -547,7 +894,7 @@ tr.clickable:hover {
 
 label.check-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   margin: 8px 0 0;
   color: var(--ink);
@@ -560,6 +907,7 @@ label.check-row span {
 label.check-row input {
   width: 16px;
   height: 16px;
+  margin-top: 2px;
 }
 
 .btn {
@@ -757,11 +1105,66 @@ textarea {
 .form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  column-gap: 16px;
+  row-gap: 4px;
+}
+
+.form-lead {
+  margin: 0 0 14px;
+  color: var(--muted);
+}
+
+label span.field-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-bottom: 2px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.req {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--rose);
+  white-space: nowrap;
+}
+
+.field-hint {
+  display: block;
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.form-grid label {
+  margin-bottom: 0;
+}
+
+.field-grid > label {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  align-items: start;
+  margin-bottom: 12px;
+}
+
+.field-grid > label .field-title,
+.field-grid > label .field-hint {
+  margin-bottom: 0;
 }
 
 .form-grid .full {
   grid-column: 1 / -1;
+}
+
+.dose-result {
+  margin: 0;
+  font-weight: 600;
 }
 
 label {
@@ -863,7 +1266,12 @@ label span,
 }
 
 .row-actions {
-  display: flex;
+  text-align: end;
+  vertical-align: middle;
+}
+
+.action-group {
+  display: inline-flex;
   gap: 8px;
   justify-content: flex-end;
   flex-wrap: wrap;
@@ -888,6 +1296,147 @@ label span,
 
 .history-meds li {
   margin-bottom: 6px;
+}
+
+.history-panel {
+  margin-top: 14px;
+}
+
+.visit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.visit-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 16px 12px;
+  background: #f7fbf9;
+}
+
+.visit-card-head,
+.visit-card-meta {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.visit-card-meta {
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.visit-when {
+  display: inline-block;
+  margin-bottom: 2px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.visit-when:hover {
+  color: var(--teal-dark);
+}
+
+.visit-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.visit-fact {
+  background: white;
+  border-radius: 10px;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--line);
+}
+
+.visit-fact span,
+.visit-notes span,
+.med-stat span,
+.visit-meds-label {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+html[lang="ur"] .visit-fact span,
+html[lang="ur"] .visit-notes span,
+html[lang="ur"] .med-stat span,
+html[lang="ur"] .visit-meds-label {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.visit-fact strong {
+  font-size: 16px;
+}
+
+.visit-fact.symptoms {
+  border-inline-start-color: var(--teal);
+}
+
+.visit-fact.diagnosis {
+  border-inline-start-color: var(--amber);
+}
+
+.visit-notes {
+  margin: 10px 0 0;
+}
+
+.visit-meds {
+  margin-top: 14px;
+}
+
+.visit-meds-label {
+  margin-bottom: 4px;
+}
+
+.med-line {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.6fr) 88px 72px 84px 72px 88px 64px;
+  gap: 8px 12px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: white;
+  border-radius: 12px;
+}
+
+.med-line.text-frequency {
+  grid-template-columns: minmax(180px, 1.6fr) 88px minmax(140px, 1.2fr) 88px 64px;
+}
+
+.med-name strong {
+  display: block;
+}
+
+.med-note {
+  margin-top: 4px;
+  color: var(--teal-dark);
+  font-size: 13px;
+}
+
+.med-stat strong {
+  font-size: 15px;
+}
+
+@media (max-width: 980px) {
+  .visit-facts,
+  .med-line,
+  .med-line.text-frequency {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .visit-layout {
@@ -1040,6 +1589,11 @@ html[dir="rtl"] .suggest-item.active {
   .visit-layout {
     grid-template-columns: 1fr;
   }
+
+  .dash-body .two-col {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    overflow: hidden;
+  }
 }
 
 /* Billing */
@@ -1176,6 +1730,15 @@ td.num {
   padding: 7px 8px;
 }
 
+.rate-input {
+  width: 96px;
+  text-align: right;
+}
+
+.rate-hint {
+  margin: 8px 0 0;
+}
+
 .qty-input.invalid {
   border-color: var(--rose);
   background: var(--rose-soft);
@@ -1261,6 +1824,109 @@ td.num {
   display: none;
 }
 
+.invoice-sheet {
+  display: block;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 28px 32px 24px;
+  background: white;
+  color: #16332f;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.invoice-logo {
+  display: block;
+  width: 168px;
+  height: auto;
+  margin: 0 auto 8px;
+}
+
+.invoice-brand {
+  text-align: center;
+  padding-bottom: 14px;
+  border-bottom: 3px solid #0f6e64;
+}
+
+.invoice-brand h1 {
+  margin: 0;
+  font-size: 22px;
+  color: #0b4d47;
+}
+
+.invoice-brand p {
+  margin: 2px 0 0;
+  color: #3d5c57;
+  font-size: 13px;
+}
+
+.invoice-title-row,
+.print-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.invoice-title-row h2 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  color: #0b4d47;
+}
+
+html:not([lang="ur"]) .invoice-title-row h2,
+html:not([lang="ur"]) .invoice-table th {
+  text-transform: uppercase;
+}
+
+.invoice-label {
+  display: block;
+  color: #5d726e;
+  font-size: 12px;
+}
+
+.invoice-table {
+  width: 100%;
+  margin-top: 16px;
+  border-collapse: collapse;
+}
+
+.invoice-table th {
+  background: #e7f4f0;
+  color: #0b4d47;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+}
+
+.invoice-table th,
+.invoice-table td {
+  border-bottom: 1px solid #d7e3df;
+  padding: 8px 6px;
+  vertical-align: top;
+}
+
+.invoice-detail,
+.invoice-note {
+  color: #3d5c57;
+  font-size: 12px;
+}
+
+.invoice-note {
+  margin-top: 12px;
+}
+
+.invoice-sheet .print-totals {
+  width: min(320px, 100%);
+  margin: 16px 0 0;
+  margin-inline-start: auto;
+}
+
+.invoice-sheet .num {
+  text-align: end;
+  white-space: nowrap;
+}
+
 @media print {
   @page {
     margin: 16mm;
@@ -1284,9 +1950,17 @@ td.num {
     padding: 0;
   }
 
-  .print-sheet {
+  .print-sheet,
+  .invoice-sheet {
     display: block;
+    max-width: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
     color: #111;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .print-head {

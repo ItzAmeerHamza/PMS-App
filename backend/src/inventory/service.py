@@ -332,16 +332,36 @@ def _with_batches(db: Session):
     return db.query(models.Medicine).options(joinedload(models.Medicine.batches))
 
 
+def list_companies(db: Session, pharmacy_id: int) -> list[str]:
+    """Distinct company names on medicines that are still in the catalog."""
+    rows = (
+        db.query(models.Medicine.manufacturer)
+        .filter(
+            models.Medicine.pharmacy_id == pharmacy_id,
+            models.Medicine.deleted_at.is_(None),
+            models.Medicine.manufacturer.isnot(None),
+            models.Medicine.manufacturer != "",
+        )
+        .distinct()
+        .all()
+    )
+    names = {name.strip() for (name,) in rows if name and name.strip()}
+    return sorted(names, key=str.casefold)
+
+
 def list_medicines(
     db: Session,
     pharmacy_id: int,
     search: str | None = None,
     low_stock: bool = False,
+    company: str | None = None,
     *,
     page: int | None = None,
     page_size: int = 25,
 ) -> list[dict] | dict:
     query = _with_batches(db).filter(models.Medicine.pharmacy_id == pharmacy_id, models.Medicine.deleted_at.is_(None))
+    if company and company.strip():
+        query = query.filter(models.Medicine.manufacturer == company.strip())
     if search:
         like = f"%{search}%"
         query = query.filter(

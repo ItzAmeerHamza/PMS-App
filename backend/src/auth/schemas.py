@@ -42,3 +42,15 @@ class StaffOut(BaseModel):
 
 class LoginOut(StaffOut):
     token: str
+    recovery_code: Optional[str] = None
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(max_length=256)
+
+
+class RecoverIn(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    recovery_code: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(max_length=256)

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from .. import models
 from ..core.audit import record_audit
 from ..core.transaction import business_transaction
-from ..inventory.service import allocate_stock, change_batch_quantity
+from ..inventory.service import allocate_stock, change_batch_quantity, emit_product
 from ..prescriptions.service import emit_prescription
 from . import schemas
 
@@ -72,6 +72,11 @@ def serialize_sale(sale: models.Sale, with_items: bool = True) -> dict:
                 "id": item.id,
                 "medicine_id": item.medicine_id,
                 "medicine_name": item.medicine_name,
+                "salt": item.medicine.salt if item.medicine else None,
+                "manufacturer": item.medicine.manufacturer if item.medicine else None,
+                "strength": item.medicine.strength if item.medicine else None,
+                "form": item.medicine.form if item.medicine else None,
+                "pack_size": item.medicine.pack_size if item.medicine else None,
                 "quantity": item.quantity,
                 "unit_price": item.unit_price,
                 "line_total": item.line_total,
@@ -219,10 +224,13 @@ def sales_between(db: Session, pharmacy_id: int, start: datetime, end: datetime)
     return summarize(sales)
 
 
-def _merge_lines(items: list[schemas.SaleItemCreate]) -> "OrderedDict[int, int]":
-    merged: OrderedDict[int, int] = OrderedDict()
+def _merge_lines(items: list[schemas.SaleItemCreate]) -> "OrderedDict[int, tuple[int, Decimal | None]]":
+    merged: OrderedDict[int, tuple[int, Decimal | None]] = OrderedDict()
     for item in items:
-        merged[item.medicine_id] = merged.get(item.medicine_id, 0) + item.quantity
+        quantity, price = merged.get(item.medicine_id, (0, None))
+        if item.unit_price is not None:
+            price = item.unit_price
+        merged[item.medicine_id] = (quantity + item.quantity, price)
     return merged
 
 
@@ -276,13 +284,17 @@ def _create_sale(db: Session, payload: schemas.SaleCreate) -> models.Sale:
     sale.invoice_number = f"INV-{sale.id:06d}"
 
     subtotal = ZERO
-    for medicine_id, quantity in _merge_lines(payload.items).items():
+    for medicine_id, (quantity, quoted) in _merge_lines(payload.items).items():
         medicine = db.query(models.Medicine).filter(models.Medicine.id == medicine_id).first()
         if not medicine or medicine.pharmacy_id != payload.pharmacy_id:
             raise ValueError("Select a medicine from this store")
         if not medicine.is_active:
             raise ValueError(f"{medicine.name} is inactive")
-        unit_price = _money(medicine.unit_price)
+        unit_price = _money(quoted if quoted is not None else medicine.unit_price)
+        if quoted is not None and unit_price != _money(medicine.unit_price):
+            medicine.unit_price = unit_price
+            emit_product(db, medicine, "updated")
+            record_audit(db, "medicine.updated", pharmacy_id=medicine.pharmacy_id, entity_type="medicine", entity_public_id=medicine.public_id)
         line_total = _money(unit_price * quantity)
         item = models.SaleItem(
             sale_id=sale.id,
@@ -305,12 +317,25 @@ def _create_sale(db: Session, payload: schemas.SaleCreate) -> models.Sale:
         subtotal += line_total
 
     subtotal = _money(subtotal)
-    discount_percent = _money(payload.discount_percent)
     tax_percent = _money(payload.tax_percent)
-    discount_amount = _money(subtotal * discount_percent / 100)
-    taxable = subtotal - discount_amount
-    tax_amount = _money(taxable * tax_percent / 100)
-    total = _money(taxable + tax_amount)
+    if payload.accept_amount is not None:
+        # The manager types the rupees they will take. The discount is the rest of the bill.
+        tax_amount = _money(subtotal * tax_percent / 100)
+        gross = _money(subtotal + tax_amount)
+        accept = _money(payload.accept_amount)
+        if accept > gross:
+            raise ValueError("Amount to accept cannot be more than the bill")
+        discount_amount = _money(gross - accept)
+        discount_percent = _money(discount_amount / subtotal * 100) if subtotal else ZERO
+        if discount_percent > Decimal("999.99"):
+            discount_percent = Decimal("999.99")
+        total = _money(gross - discount_amount)
+    else:
+        discount_percent = _money(payload.discount_percent)
+        discount_amount = _money(subtotal * discount_percent / 100)
+        taxable = subtotal - discount_amount
+        tax_amount = _money(taxable * tax_percent / 100)
+        total = _money(taxable + tax_amount)
 
     if payload.payment_method == "cash" and payload.amount_paid is not None:
         amount_paid = _money(payload.amount_paid)

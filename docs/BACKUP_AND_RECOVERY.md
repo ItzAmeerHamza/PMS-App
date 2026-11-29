@@ -36,7 +36,7 @@ cd backend
 .venv/bin/python -m src.backup_cli create
 ```
 
-On a Windows installed build, run the same module with the bundled Python once packaging exists (phase 09). Until then the command runs from the developer checkout.
+The Windows installer scripts do not yet expose this command inside the installed app. Until they do, run it from a developer checkout against a copy of the shop file, or set `PHARMACARE_DATA_DIR` to the shop data folder and stop the app first if you are restoring.
 
 Each backup is a single standalone `.db` file. It is checked with `PRAGMA integrity_check` before it is kept. To store a backup elsewhere, copy that one file to a USB drive or other storage the owner controls.
 

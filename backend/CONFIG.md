@@ -1,4 +1,6 @@
 # Configuration Guide
+6Vf1Y-_bHo078nB5Dh-th5mL
+
 
 This document explains how to configure the Medical App Backend using environment variables.
 

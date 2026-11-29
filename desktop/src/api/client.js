@@ -1,41 +1,50 @@
-const API_BASE = window.pharmacare?.apiBase || "http://127.0.0.1:8000/api/v1";
-const TOKEN_KEY = "pharmacare_token";
+const API_BASE = "http://127.0.0.1:8000/api/v1";
+
+let memoryToken = "";
 
 export function getToken() {
-  return localStorage.getItem(TOKEN_KEY) || "";
+  return memoryToken;
 }
 
 export function setToken(token) {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
+  memoryToken = token || "";
 }
 
-async function request(path, options = {}) {
-  const { body, form, ...rest } = options;
-  const token = getToken();
-  const headers = {
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(rest.headers || {}),
-  };
-  if (!form) headers["Content-Type"] = "application/json";
-  const response = await fetch(`${API_BASE}${path}`, {
-    headers,
-    ...rest,
-    body: form || (body ? JSON.stringify(body) : undefined),
-  });
-
-  if (response.status === 204) return null;
-
-  const data = await response.json().catch(() => ({}));
-  if (response.status === 401 && !path.startsWith("/auth/login")) {
+function throwIfNeeded(path, status, data) {
+  if (status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/recover") && !path.startsWith("/auth/setup")) {
     setToken("");
     window.dispatchEvent(new Event("pharmacare-unauthorized"));
   }
-  if (!response.ok) {
-    const message = data.detail || data.message || `Request failed (${response.status})`;
+  if (status === 204) return null;
+  if (status >= 400) {
+    const message = data?.detail || data?.message || `Request failed (${status})`;
     throw new Error(typeof message === "string" ? message : JSON.stringify(message));
   }
   return data;
+}
+
+async function request(path, options = {}) {
+  const { body, form, method } = options;
+  if (window.pharmacare?.request) {
+    let file;
+    if (form) {
+      const uploaded = form.get("file");
+      file = { name: uploaded.name, type: uploaded.type, bytes: await uploaded.arrayBuffer() };
+    }
+    const result = await window.pharmacare.request({ path, method: method || "GET", body, file });
+    return throwIfNeeded(path, result.status, result.data);
+  }
+  const headers = { ...(memoryToken ? { Authorization: `Bearer ${memoryToken}` } : {}) };
+  if (!form) headers["Content-Type"] = "application/json";
+  const response = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers,
+    body: form || (body ? JSON.stringify(body) : undefined),
+  });
+  if (response.status === 204) return throwIfNeeded(path, 204, null);
+  const data = await response.json().catch(() => ({}));
+  if (data?.token) setToken(data.token);
+  return throwIfNeeded(path, response.status, data);
 }
 
 export const api = {
@@ -44,15 +53,20 @@ export const api = {
   login: (username, password) => request("/auth/login", { method: "POST", body: { username, password } }),
   me: () => request("/auth/me"),
   logout: () => request("/auth/logout", { method: "POST" }),
+  changePassword: (current_password, new_password) =>
+    request("/auth/change-password", { method: "POST", body: { current_password, new_password } }),
+  recover: (username, recovery_code, new_password) =>
+    request("/auth/recover", { method: "POST", body: { username, recovery_code, new_password } }),
   pharmacies: () => request("/pharmacies/"),
   dashboard: (pharmacyId, dayStart) => {
     const params = new URLSearchParams({ pharmacy_id: pharmacyId });
     if (dayStart) params.set("day_start", dayStart.toISOString());
     return request(`/dashboard/?${params}`);
   },
-  medicines: (pharmacyId, { search = "", lowStock = false, page, pageSize } = {}) => {
+  medicines: (pharmacyId, { search = "", lowStock = false, company = "", page, pageSize } = {}) => {
     const params = new URLSearchParams({ pharmacy_id: pharmacyId });
     if (search) params.set("search", search);
+    if (company) params.set("company", company);
     if (lowStock) params.set("low_stock", "true");
     if (page) {
       params.set("page", String(page));
@@ -60,6 +74,7 @@ export const api = {
     }
     return request(`/inventory/medicines?${params}`);
   },
+  companies: (pharmacyId) => request(`/inventory/medicines/companies?pharmacy_id=${pharmacyId}`),
   createMedicine: (body) => request("/inventory/medicines", { method: "POST", body }),
   importMedicines: (pharmacyId, file) => {
     const form = new FormData();

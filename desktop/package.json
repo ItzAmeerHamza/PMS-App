@@ -9,7 +9,26 @@
     "dev": "concurrently -k \"vite\" \"wait-on http://127.0.0.1:5173 && electron .\"",
     "start:ui": "vite",
     "build": "vite build",
-    "electron": "electron ."
+    "electron": "electron .",
+    "dist:win": "npm run build && electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.shouabay.pharmacy-manager",
+    "productName": "Pharmacy Manager",
+    "artifactName": "PharmacyManager-Setup-${version}.${ext}",
+    "directories": { "output": "release" },
+    "files": ["dist/**/*", "electron/**/*", "package.json"],
+    "extraResources": [
+      { "from": "../backend/dist/pharmacare-backend.exe", "to": "backend/pharmacare-backend.exe" }
+    ],
+    "win": { "target": ["nsis"], "icon": "public/schwabe-app-icon.png", "signAndEditExecutable": false },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "Pharmacy Manager"
+    }
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -20,6 +39,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.0",
     "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
     "vite": "^5.4.11",
     "wait-on": "^8.0.1"
   }

@@ -49,20 +49,42 @@ class Staff(Base):
     role = Column(String(40), nullable=False, default="store_manager")
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    last_login_at = Column(DateTime(timezone=True))
 
     pharmacy = relationship("Pharmacy", back_populates="staff")
     sessions = relationship("StaffSession", back_populates="staff", cascade="all, delete-orphan")
+    recovery = relationship("ManagerRecovery", back_populates="staff", uselist=False, cascade="all, delete-orphan")
 
 
 class StaffSession(Base):
+    """The raw session token is never stored. token_hash is SHA-256."""
+
     __tablename__ = "staff_sessions"
 
-    token = Column(String(64), primary_key=True)
+    id = Column(Integer, primary_key=True)
     staff_id = Column(Integer, ForeignKey("staff.id"), nullable=False, index=True)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    last_used_at = Column(DateTime(timezone=True))
+    revoked_at = Column(DateTime(timezone=True))
 
     staff = relationship("Staff", back_populates="sessions")
+
+
+class ManagerRecovery(Base):
+    """Argon2id verifier for the one-time recovery code. The code itself is not stored."""
+
+    __tablename__ = "manager_recovery"
+
+    id = Column(Integer, primary_key=True)
+    staff_id = Column(Integer, ForeignKey("staff.id"), nullable=False, unique=True, index=True)
+    code_hash = Column(String(255), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    used_at = Column(DateTime(timezone=True))
+
+    staff = relationship("Staff", back_populates="recovery")
 
 
 class Medicine(Base):

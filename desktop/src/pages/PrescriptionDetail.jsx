@@ -61,7 +61,13 @@ export default function PrescriptionDetail() {
     }
   }
 
-  if (!rx) return <div className="loading">{error ? localizeError(error, t) : t("rxDetail.loading")}</div>;
+  if (!rx) {
+    return (
+      <div>
+        <div className="loading">{error ? localizeError(error, t) : t("rxDetail.loading")}</div>
+      </div>
+    );
+  }
 
   return (
     <div>

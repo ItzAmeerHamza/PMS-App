@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Sample bill</title>
+    <link rel="stylesheet" href="/src/styles/index.css" />
+    <style>
+      body { background: #eef3f1; padding: 28px; }
+    </style>
+  </head>
+  <body>
+    <article class="print-sheet invoice-sheet">
+      <header class="invoice-brand">
+        <img class="invoice-logo" src="/schwabe-logo.svg" alt="Schwabe Homeopathic" />
+        <h1>Shouabay Homepathic</h1>
+        <p>Kachehrey Road Chiniot</p>
+        <p>Dr. Ali Irfan</p>
+      </header>
+      <div class="invoice-title-row">
+        <h2>Invoice</h2>
+        <div>
+          <strong>INV-000042</strong>
+          <div>29 Nov 2026, 6:00 PM</div>
+        </div>
+      </div>
+      <div class="print-meta">
+        <div>
+          <span class="invoice-label">Patient</span>
+          <strong>Bilal Testpatient</strong>
+          <div>0300-1111222</div>
+        </div>
+        <div>Served by Store manager</div>
+      </div>
+      <table class="invoice-table">
+        <thead>
+          <tr>
+            <th>Medicine</th>
+            <th class="num">Price</th>
+            <th class="num">Qty</th>
+            <th class="num">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <strong>Paracetamol 500mg</strong>
+              <div class="invoice-detail">Paracetamol · 500mg · Tablet · Strip of 10 · Cipla</div>
+            </td>
+            <td class="num">PKR 12.00</td>
+            <td class="num">10</td>
+            <td class="num">PKR 120.00</td>
+          </tr>
+          <tr>
+            <td>
+              <strong>Cetirizine 10mg</strong>
+              <div class="invoice-detail">Cetirizine · 10mg · Tablet · Strip of 10 · Dr. Reddy's</div>
+            </td>
+            <td class="num">PKR 18.00</td>
+            <td class="num">5</td>
+            <td class="num">PKR 90.00</td>
+          </tr>
+          <tr>
+            <td>
+              <strong>ORS Sachet</strong>
+              <div class="invoice-detail">Oral rehydration salts · Sachet · Box of 10 · WHO Formula</div>
+            </td>
+            <td class="num">PKR 8.00</td>
+            <td class="num">10</td>
+            <td class="num">PKR 80.00</td>
+          </tr>
+        </tbody>
+      </table>
+      <dl class="totals print-totals">
+        <div><dt>Subtotal</dt><dd>PKR 290.00</dd></div>
+        <div><dt>Discount</dt><dd>− PKR 10.00</dd></div>
+        <div class="grand"><dt>Total</dt><dd>PKR 280.00</dd></div>
+        <div><dt>Paid · Cash</dt><dd>PKR 300.00</dd></div>
+        <div><dt>Change</dt><dd>PKR 20.00</dd></div>
+      </dl>
+      <p class="print-thanks">Thank you. Please check your medicines and their expiry dates before leaving.</p>
+    </article>
+  </body>
+</html>

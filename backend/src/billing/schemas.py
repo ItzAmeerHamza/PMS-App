@@ -4,12 +4,13 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-PaymentMethod = Literal["cash", "card", "bank_transfer", "other"]
+PaymentMethod = Literal["cash"]
 
 
 class SaleItemCreate(BaseModel):
     medicine_id: int
     quantity: int = Field(gt=0)
+    unit_price: Optional[Decimal] = Field(default=None, ge=0)
 
 
 class SaleCreate(BaseModel):
@@ -20,6 +21,7 @@ class SaleCreate(BaseModel):
     customer_phone: Optional[str] = Field(default=None, max_length=20)
     items: list[SaleItemCreate]
     discount_percent: Decimal = Field(default=Decimal("0"), ge=0, le=100)
+    accept_amount: Optional[Decimal] = Field(default=None, ge=0)
     tax_percent: Decimal = Field(default=Decimal("0"), ge=0, le=100)
     payment_method: PaymentMethod = "cash"
     amount_paid: Optional[Decimal] = Field(default=None, ge=0)
@@ -41,6 +43,11 @@ class SaleItemOut(BaseModel):
     id: int
     medicine_id: int
     medicine_name: str
+    salt: Optional[str] = None
+    manufacturer: Optional[str] = None
+    strength: Optional[str] = None
+    form: Optional[str] = None
+    pack_size: Optional[str] = None
     quantity: int
     unit_price: Decimal
     line_total: Decimal

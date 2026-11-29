@@ -24,11 +24,6 @@ class LoginIn(BaseModel):
     password: str = Field(max_length=256)
 
 
-class TotpIn(BaseModel):
-    challenge: str = Field(min_length=10, max_length=200)
-    code: str = Field(min_length=6, max_length=8)
-
-
 @auth_router.get("/csrf")
 def csrf(response: Response):
     token = new_csrf()
@@ -37,27 +32,17 @@ def csrf(response: Response):
 
 
 @auth_router.post("/login")
-def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     require_csrf(request)
     ensure_login_allowed(body.email)
     try:
-        return accounts.owner_login(db, body.email, body.password)
+        token, expires = accounts.owner_login(db, body.email, body.password)
     except accounts.AccountError as exc:
         note_login_failure(body.email)
         raise HTTPException(status_code=401, detail=str(exc)) from None
-
-
-@auth_router.post("/totp")
-def totp(body: TotpIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    require_csrf(request)
-    try:
-        token, expires = accounts.confirm_totp(db, body.challenge, body.code)
-    except accounts.AccountError as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from None
     set_session_cookie(response, token)
     # The token is for the dashboard server, which stores it in its own cookie.
-    # The browser page must not receive this JSON.
-    return {"expires_at": expires, "token": token}
+    return {"status": "ok", "expires_at": expires, "token": token}
 
 
 @auth_router.post("/logout", status_code=204)

@@ -14,11 +14,19 @@ def list_medicines(
     pharmacy_id: int = Query(...),
     search: str | None = None,
     low_stock: bool = False,
+    company: str | None = None,
     page: int | None = Query(default=None, ge=1),
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     db: Session = Depends(get_db),
 ):
-    return service.list_medicines(db, pharmacy_id, search=search, low_stock=low_stock, page=page, page_size=page_size)
+    return service.list_medicines(
+        db, pharmacy_id, search=search, low_stock=low_stock, company=company, page=page, page_size=page_size
+    )
+
+
+@router.get("/medicines/companies", response_model=list[str])
+def list_companies(pharmacy_id: int = Query(...), db: Session = Depends(get_db)):
+    return service.list_companies(db, pharmacy_id)
 
 
 @router.post("/medicines/import", response_model=schemas.MedicineImportResult)

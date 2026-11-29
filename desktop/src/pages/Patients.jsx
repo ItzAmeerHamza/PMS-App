@@ -7,6 +7,7 @@ import Pager, { PAGE_SIZE, usePage } from "../components/Pager";
 import { localizeError } from "../i18n/catalog";
 import { useI18n } from "../i18n/LanguageContext.jsx";
 import { formatDate, fullName } from "../lib/format";
+import { suggestionsForPatients } from "../lib/medicineSearch.jsx";
 import { usePharmacy } from "../layout/PharmacyContext";
 
 const emptyPatient = {
@@ -35,11 +36,22 @@ export default function Patients() {
   async function load() {
     if (!pharmacy) return;
     try {
-      const result = await api.patients(pharmacy.id, search, { page, pageSize: PAGE_SIZE });
-      setRows(result.items);
-      setTotal(result.total);
-      if (page > 1 && result.items.length === 0 && result.total > 0) {
-        setPage(Math.max(1, Math.ceil(result.total / PAGE_SIZE)));
+      if (search.trim()) {
+        const all = await api.patients(pharmacy.id);
+        const matched = suggestionsForPatients(Array.isArray(all) ? all : all.items, search);
+        const start = (page - 1) * PAGE_SIZE;
+        setRows(matched.slice(start, start + PAGE_SIZE));
+        setTotal(matched.length);
+        if (page > 1 && start >= matched.length && matched.length > 0) {
+          setPage(Math.max(1, Math.ceil(matched.length / PAGE_SIZE)));
+        }
+      } else {
+        const result = await api.patients(pharmacy.id, "", { page, pageSize: PAGE_SIZE });
+        setRows(result.items);
+        setTotal(result.total);
+        if (page > 1 && result.items.length === 0 && result.total > 0) {
+          setPage(Math.max(1, Math.ceil(result.total / PAGE_SIZE)));
+        }
       }
     } catch (err) {
       setError(err.message);

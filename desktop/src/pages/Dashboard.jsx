@@ -21,10 +21,12 @@ export default function Dashboard() {
       .catch((err) => setError(err.message));
   }, [pharmacy]);
 
-  if (!pharmacy || !data) return <div className="loading">{error ? localizeError(error, t) : t("dash.loading")}</div>;
+  if (!pharmacy || !data) {
+    return <div className="fit-page"><div className="loading">{error ? localizeError(error, t) : t("dash.loading")}</div></div>;
+  }
 
   return (
-    <div>
+    <div className="fit-page">
       <div className="page-head">
         <div>
           <h2>{t("nav.dashboard")}</h2>
@@ -40,7 +42,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="card-grid">
+      <div className="card-grid dash-stats">
         <Link className="stat-card stat-link" to="/billing">
           <span>{t("dash.todaySales")}</span>
           <strong>{money(data.today_sales_total)}</strong>
@@ -64,12 +66,14 @@ export default function Dashboard() {
         </div>
       </div>
 
+      <div className="dash-body">
       <div className="two-col">
-        <section className="panel">
+        <section className="panel dash-panel">
           <h3>{t("dash.lowStock")}</h3>
           {data.low_stock.length === 0 ? (
             <p className="empty">{t("dash.noLow")}</p>
           ) : (
+            <div className="table-scroll">
             <table>
               <thead>
                 <tr>
@@ -88,14 +92,16 @@ export default function Dashboard() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </section>
 
-        <section className="panel">
+        <section className="panel dash-panel">
           <h3>{t("dash.expiring")}</h3>
           {data.expiring.length === 0 ? (
             <p className="empty">{t("dash.noExpiry")}</p>
           ) : (
+            <div className="table-scroll">
             <table>
               <thead>
                 <tr>
@@ -117,12 +123,14 @@ export default function Dashboard() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </section>
       </div>
 
-      <section className="panel" style={{ marginTop: 14 }}>
+      <section className="panel dash-panel">
         <h3>{t("dash.recent")}</h3>
+        <div className="table-scroll">
         <table>
           <thead>
             <tr>
@@ -147,7 +155,9 @@ export default function Dashboard() {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
+      </div>
     </div>
   );
 }

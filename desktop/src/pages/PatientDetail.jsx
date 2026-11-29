@@ -7,6 +7,64 @@ import { useI18n } from "../i18n/LanguageContext.jsx";
 import { formatDate, formatDateTime, fullName } from "../lib/format";
 import { usePharmacy } from "../layout/PharmacyContext";
 
+function isBlankNote(value) {
+  const text = String(value || "").trim();
+  return !text || /^(n\/?a|none|nil|—|-|\.)$/i.test(text);
+}
+
+function dayDoses(frequency) {
+  const match = String(frequency || "").trim().match(/^(\d+)\s*-\s*(\d+)\s*-\s*(\d+)$/);
+  if (!match) return null;
+  return { morning: match[1], afternoon: match[2], night: match[3] };
+}
+
+function MedicineLine({ item, t }) {
+  const doses = dayDoses(item.frequency);
+  const saltLine = [item.medicine_salt, item.medicine_company].filter(Boolean).join(" · ");
+  return (
+    <div className={`med-line${doses ? "" : " text-frequency"}`}>
+      <div className="med-name">
+        <strong>{item.medicine_name}</strong>
+        {saltLine && <div className="muted">{saltLine}</div>}
+        {!isBlankNote(item.instructions) && <div className="med-note">{item.instructions}</div>}
+      </div>
+      <div className="med-stat">
+        <span>{t("script.dosage")}</span>
+        <strong>{item.dosage || "—"}</strong>
+      </div>
+      {doses ? (
+        <>
+          <div className="med-stat">
+            <span>{t("patient.morning")}</span>
+            <strong>{doses.morning}</strong>
+          </div>
+          <div className="med-stat">
+            <span>{t("patient.afternoon")}</span>
+            <strong>{doses.afternoon}</strong>
+          </div>
+          <div className="med-stat">
+            <span>{t("patient.night")}</span>
+            <strong>{doses.night}</strong>
+          </div>
+        </>
+      ) : (
+        <div className="med-stat">
+          <span>{t("script.frequency")}</span>
+          <strong>{item.frequency || "—"}</strong>
+        </div>
+      )}
+      <div className="med-stat">
+        <span>{t("script.days")}</span>
+        <strong>{item.duration_days ? t("patient.days", { n: item.duration_days }) : "—"}</strong>
+      </div>
+      <div className="med-stat">
+        <span>{t("dash.qty")}</span>
+        <strong>{item.quantity}</strong>
+      </div>
+    </div>
+  );
+}
+
 export default function PatientDetail() {
   const { id } = useParams();
   const pharmacy = usePharmacy();
@@ -39,8 +97,13 @@ export default function PatientDetail() {
       .catch((err) => setError(err.message));
   }, [id, pharmacy]);
 
-  if (error) return <div className="error">{localizeError(error, t)}</div>;
-  if (!patient) return <div className="loading">{t("patient.loading")}</div>;
+  if (error || !patient) {
+    return (
+      <div>
+        {error ? <div className="error">{localizeError(error, t)}</div> : <div className="loading">{t("patient.loading")}</div>}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -90,45 +153,50 @@ export default function PatientDetail() {
           {patient.notes || "—"}
         </p>
       </section>
-      <section className="panel" style={{ marginTop: 14 }}>
-          <h3>{t("patient.history")}</h3>
-          {history.length > 1 && <p className="muted">{t("patient.historyOrder")}</p>}
-          {history.length === 0 && <p className="empty">{t("patient.emptyHistory")}</p>}
+      <section className="panel history-panel">
+        <h3>{t("patient.history")}</h3>
+        {history.length > 1 && <p className="muted">{t("patient.historyOrder")}</p>}
+        {history.length === 0 && <p className="empty">{t("patient.emptyHistory")}</p>}
+        <div className="visit-list">
           {history.map((rx) => (
-            <div className="history-item" key={rx.id} id={`visit-${rx.id}`}>
-              <div className="history-head">
-                <Link to={`/prescriptions/${rx.id}`}>
-                  <strong>{rx.complaint || rx.diagnosis || t("patient.visit")}</strong>
-                </Link>
-                <span className={`badge ${rx.status}`}>{named("status", rx.status)}</span>
+            <article className="visit-card" key={rx.id} id={`visit-${rx.id}`}>
+              <div className="visit-card-head">
+                <div>
+                  <Link className="visit-when" to={`/prescriptions/${rx.id}`}>
+                    {formatDateTime(rx.prescribed_at)}
+                  </Link>
+                  <div className="muted">{rx.doctor_name || t("patient.noDoctor")}</div>
+                </div>
+                <div className="visit-card-meta">
+                  <span className={`badge ${rx.status}`}>{named("status", rx.status)}</span>
+                  <Link to={`/prescriptions/${rx.id}`}>{t("patient.openVisit")}</Link>
+                </div>
               </div>
-              <div className="muted">
-                {formatDateTime(rx.prescribed_at)} · {rx.doctor_name || t("patient.noDoctor")}
-                {rx.diagnosis ? ` · ${rx.diagnosis}` : ""}
+              <div className="visit-facts">
+                <div className="visit-fact symptoms">
+                  <span>{t("patient.symptoms")}</span>
+                  <strong>{isBlankNote(rx.complaint) ? t("patient.notRecorded") : rx.complaint}</strong>
+                </div>
+                <div className="visit-fact diagnosis">
+                  <span>{t("rx.diagnosis")}</span>
+                  <strong>{isBlankNote(rx.diagnosis) ? t("patient.notRecorded") : rx.diagnosis}</strong>
+                </div>
               </div>
-              {rx.notes && <p>{rx.notes}</p>}
-              <ul className="history-meds">
+              {!isBlankNote(rx.notes) && (
+                <p className="visit-notes">
+                  <span>{t("patients.notes")}</span>
+                  {rx.notes}
+                </p>
+              )}
+              <div className="visit-meds">
+                <span className="visit-meds-label">{t("rxDetail.medicines")}</span>
                 {rx.items.map((item) => (
-                  <li key={item.id}>
-                    <strong>{item.medicine_name}</strong>
-                    {item.medicine_salt ? ` · ${item.medicine_salt}` : ""}
-                    {item.medicine_company ? ` · ${item.medicine_company}` : ""}
-                    <div className="muted">
-                      {[
-                        item.dosage,
-                        item.frequency,
-                        item.duration_days ? t("patient.days", { n: item.duration_days }) : "",
-                        t("patient.qty", { n: item.quantity }),
-                        item.instructions,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  </li>
+                  <MedicineLine key={item.id} item={item} t={t} />
                 ))}
-              </ul>
-            </div>
+              </div>
+            </article>
           ))}
+        </div>
       </section>
       {confirmRemove && (
         <Modal title={t("patient.removeTitle")} onClose={() => setConfirmRemove(false)}>

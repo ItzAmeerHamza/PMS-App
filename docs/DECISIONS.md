@@ -46,7 +46,7 @@ Reason: deleting billing would remove working counter behavior. Syncing full inv
 
 ## 8. Local auth and owner auth are different
 
-The shop manager authenticates to the local API only. The owner authenticates to the cloud API with a password hash and TOTP, HTTP-only cookies, and CSRF protection. Device credentials can push events and cannot call admin routes. The desktop app never receives cloud database credentials or the owner password.
+The shop manager authenticates to the local API only. The owner authenticates to the cloud API with a password hash, HTTP-only cookies, and CSRF protection. Device credentials can push events and cannot call admin routes. The desktop app never receives cloud database credentials or the owner password.
 
 Reason: a shop computer should not be an admin console for every other shop.
 
@@ -203,7 +203,7 @@ Reason: putting `next_attempt_at` on the one row that failed would make `list_pe
 
 ## 35. The owner session stays on the Next.js server (phase 08)
 
-Password check and TOTP stay on the cloud API. The dashboard server stores the resulting session token in an HttpOnly cookie on its own origin and calls Railway with `Authorization: Bearer`. The browser receives `{ok: true}` after the code is accepted, not the token. Login, the code step, and sign-out must echo a CSRF value. Eight failed passwords for one email in 15 minutes return 429.
+The password check stays on the cloud API. The dashboard server stores the resulting session token in an HttpOnly cookie on its own origin and calls Railway with `Authorization: Bearer`. The browser receives `{ok: true}`, not the token. Login and sign-out must echo a CSRF value. Eight failed passwords for one email in 15 minutes return 429.
 
 Reason: a token in page JavaScript could be read by any script on the page. The database URL never belongs on Vercel.
 

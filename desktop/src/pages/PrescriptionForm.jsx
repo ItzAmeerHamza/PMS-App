@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import Dropdown from "../components/Dropdown";
 import { localizeError } from "../i18n/catalog";
 import { useI18n } from "../i18n/LanguageContext.jsx";
 import { formatDateTime, fullName } from "../lib/format";
 import { usePharmacy } from "../layout/PharmacyContext";
-import { Highlight, suggestionsFor } from "../lib/medicineSearch.jsx";
+import { Highlight, suggestionsFor, suggestionsForPatients } from "../lib/medicineSearch.jsx";
 
 const emptyItem = {
   medicine_id: "",
@@ -14,12 +13,30 @@ const emptyItem = {
   suggest_open: false,
   active_index: 0,
   dosage: "",
-  frequency: "1-0-1",
+  day: true,
+  afternoon: false,
+  night: true,
   duration_days: "",
-  quantity: "",
   instructions: "",
   expanded: true,
 };
+
+function timesFromFrequency(value) {
+  const match = String(value || "").trim().match(/^(\d+)\s*-\s*(\d+)\s*-\s*(\d+)$/);
+  if (!match) return { day: true, afternoon: false, night: true };
+  return { day: Number(match[1]) > 0, afternoon: Number(match[2]) > 0, night: Number(match[3]) > 0 };
+}
+
+function frequencyCode(item) {
+  return `${item.day ? 1 : 0}-${item.afternoon ? 1 : 0}-${item.night ? 1 : 0}`;
+}
+
+function giveCount(item) {
+  const days = Number(item.duration_days);
+  const times = (item.day ? 1 : 0) + (item.afternoon ? 1 : 0) + (item.night ? 1 : 0);
+  if (!times || !Number.isInteger(days) || days < 1) return 0;
+  return times * days;
+}
 
 const emptyPatient = { first_name: "", last_name: "", phone: "", allergies: "" };
 
@@ -136,12 +153,108 @@ function MedicineSuggest({ item, medicines, onChoose, onPatch }) {
   );
 }
 
+function PatientSuggest({ patients, patientId, query, open, activeIndex, onQuery, onOpen, onActive, onChoose, onClear }) {
+  const { t } = useI18n();
+  const fieldRef = useRef(null);
+  const choices = suggestionsForPatients(patients, query).slice(0, 8);
+  const selected = patients.find((patient) => String(patient.id) === String(patientId));
+  const active = Math.min(activeIndex || 0, Math.max(choices.length - 1, 0));
+
+  useEffect(() => {
+    if (open && !patientId) fieldRef.current?.focus();
+  }, [open, patientId]);
+
+  function onKeyDown(event) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      onActive(Math.max(0, Math.min(active + delta, choices.length - 1)));
+      onOpen(true);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onOpen(false);
+      return;
+    }
+    if (event.key === "Enter" && open && choices[active]) {
+      event.preventDefault();
+      onChoose(choices[active]);
+    }
+  }
+
+  if (selected && !open) {
+    return (
+      <div className="chosen-med">
+        <div>
+          <strong>{fullName(selected)}</strong>
+          <div className="muted">
+            {selected.phone}
+            {selected.allergies ? ` · ${t("script.allergyMark")}` : ""}
+          </div>
+        </div>
+        <button type="button" className="btn ghost" onClick={onClear}>
+          {t("suggest.change")}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="suggest">
+      <input
+        ref={fieldRef}
+        className="input"
+        placeholder={t("patients.search")}
+        value={query}
+        autoComplete="off"
+        onFocus={() => onOpen(true)}
+        onBlur={() => {
+          window.setTimeout(() => onOpen(false), 150);
+        }}
+        onChange={(event) => onQuery(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      {open && query.trim() && (
+        <ul className="suggest-list">
+          {choices.length === 0 && <li className="suggest-empty">{t("script.noPatient", { query: query.trim() })}</li>}
+          {choices.map((patient, choiceIndex) => (
+            <li key={patient.id}>
+              <button
+                type="button"
+                className={`suggest-item ${choiceIndex === active ? "active" : ""}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => onActive(choiceIndex)}
+                onClick={() => onChoose(patient)}
+              >
+                <span>
+                  <span className="suggest-name">
+                    <Highlight text={fullName(patient)} query={query} />
+                  </span>
+                  <span className="suggest-meta">
+                    <Highlight text={patient.phone} query={query} />
+                    {patient.allergies ? ` · ${t("script.allergyMark")}` : ""}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function lineText(item, t) {
+  const times = [item.day && t("script.day"), item.afternoon && t("script.afternoon"), item.night && t("script.night")]
+    .filter(Boolean)
+    .join(", ");
+  const give = giveCount(item);
   return [
     item.dosage,
-    item.frequency,
+    times,
     item.duration_days ? t("patient.days", { n: item.duration_days }) : "",
-    item.quantity ? t("patient.qty", { n: item.quantity }) : "",
+    give ? t("script.give", { n: give }) : "",
     item.instructions,
   ]
     .filter(Boolean)
@@ -156,6 +269,8 @@ export default function PrescriptionForm() {
   const [patients, setPatients] = useState([]);
   const [medicines, setMedicines] = useState([]);
   const [patientQuery, setPatientQuery] = useState("");
+  const [patientOpen, setPatientOpen] = useState(false);
+  const [patientActive, setPatientActive] = useState(0);
   const [newPatient, setNewPatient] = useState(false);
   const [patientForm, setPatientForm] = useState(emptyPatient);
   const [selectedPatient, setSelectedPatient] = useState(null);
@@ -229,9 +344,8 @@ export default function PrescriptionForm() {
         suggest_open: false,
         active_index: 0,
         dosage: item.dosage || "",
-        frequency: item.frequency || "1-0-1",
+        ...timesFromFrequency(item.frequency),
         duration_days: item.duration_days || "",
-        quantity: item.quantity || "",
         instructions: item.instructions || "",
         expanded: false,
       }));
@@ -245,9 +359,17 @@ export default function PrescriptionForm() {
 
   async function save(event) {
     event.preventDefault();
-    const lines = form.items.filter((item) => item.medicine_id && item.quantity);
+    if (!newPatient && !form.patient_id) {
+      setError(t("script.patientHint"));
+      return;
+    }
+    const lines = form.items.filter((item) => item.medicine_id);
     if (!lines.length) {
       setError("Add at least one medicine from the store.");
+      return;
+    }
+    if (lines.some((item) => !giveCount(item))) {
+      setError(t("script.giveHint"));
       return;
     }
     setSaving(true);
@@ -274,9 +396,9 @@ export default function PrescriptionForm() {
         items: lines.map((item) => ({
           medicine_id: Number(item.medicine_id),
           dosage: item.dosage,
-          frequency: item.frequency,
-          duration_days: item.duration_days ? Number(item.duration_days) : null,
-          quantity: Number(item.quantity),
+          frequency: frequencyCode(item),
+          duration_days: Number(item.duration_days),
+          quantity: giveCount(item),
           instructions: item.instructions,
         })),
       });
@@ -289,11 +411,6 @@ export default function PrescriptionForm() {
 
   if (!pharmacy) return <div className="loading">{t("script.loading")}</div>;
 
-  const visiblePatients = patients.filter((patient) => {
-    const haystack = `${fullName(patient)} ${patient.phone}`.toLowerCase();
-    return haystack.includes(patientQuery.trim().toLowerCase());
-  });
-
   return (
     <div>
       <div className="page-head">
@@ -305,31 +422,40 @@ export default function PrescriptionForm() {
       {error && <div className="error">{localizeError(error, t)}</div>}
       <div className="visit-layout">
         <form className="panel" onSubmit={save} style={{ paddingBottom: 22 }}>
-          <div className="form-grid">
+          <div className="form-grid field-grid">
             <div className="full">
-              <span className="field-label">{t("script.patient")}</span>
+              <span className="field-title">
+                {t("script.patient")}
+                <em className="req">{t("inv.required")}</em>
+              </span>
+              <small className="field-hint">{t("script.patientHint")}</small>
               {!newPatient ? (
-                <>
-                  <input
-                    className="input"
-                    placeholder={t("patients.search")}
-                    value={patientQuery}
-                    onChange={(e) => setPatientQuery(e.target.value)}
-                  />
-                  <Dropdown
-                    required
-                    className="dropdown-spaced"
-                    value={form.patient_id}
-                    onChange={(value) => setForm((current) => ({ ...current, patient_id: value }))}
-                    options={[
-                      { value: "", label: t("script.selectPatient") },
-                      ...visiblePatients.map((patient) => ({
-                        value: String(patient.id),
-                        label: `${fullName(patient)} · ${patient.phone}${patient.allergies ? ` · ${t("script.allergyMark")}` : ""}`,
-                      })),
-                    ]}
-                  />
-                </>
+                <PatientSuggest
+                  patients={patients}
+                  patientId={form.patient_id}
+                  query={patientQuery}
+                  open={patientOpen}
+                  activeIndex={patientActive}
+                  onQuery={(value) => {
+                    setPatientQuery(value);
+                    setPatientOpen(true);
+                    setPatientActive(0);
+                    setForm((current) => ({ ...current, patient_id: "" }));
+                  }}
+                  onOpen={setPatientOpen}
+                  onActive={setPatientActive}
+                  onChoose={(patient) => {
+                    setForm((current) => ({ ...current, patient_id: String(patient.id) }));
+                    setPatientQuery("");
+                    setPatientOpen(false);
+                  }}
+                  onClear={() => {
+                    setForm((current) => ({ ...current, patient_id: "" }));
+                    setPatientQuery("");
+                    setPatientOpen(true);
+                    setPatientActive(0);
+                  }}
+                />
               ) : (
                 <div className="form-grid">
                   <label>
@@ -385,7 +511,8 @@ export default function PrescriptionForm() {
               <div className="allergy-banner full">{t("patient.allergies", { value: selectedPatient.allergies })}</div>
             )}
             <label>
-              <span>{t("dash.doctor")}</span>
+              <span className="field-title">{t("dash.doctor")}</span>
+              <small className="field-hint">{t("script.doctorHint")}</small>
               <input
                 className="input"
                 value={form.doctor_name}
@@ -393,7 +520,8 @@ export default function PrescriptionForm() {
               />
             </label>
             <label>
-              <span>{t("script.complaint")}</span>
+              <span className="field-title">{t("script.complaint")}</span>
+              <small className="field-hint">{t("script.complaintHint")}</small>
               <input
                 className="input"
                 value={form.complaint}
@@ -402,7 +530,8 @@ export default function PrescriptionForm() {
               />
             </label>
             <label className="full">
-              <span>{t("rx.diagnosis")}</span>
+              <span className="field-title">{t("rx.diagnosis")}</span>
+              <small className="field-hint">{t("script.diagnosisHint")}</small>
               <input
                 className="input"
                 value={form.diagnosis}
@@ -410,7 +539,8 @@ export default function PrescriptionForm() {
               />
             </label>
             <label className="full">
-              <span>{t("script.notes")}</span>
+              <span className="field-title">{t("script.notes")}</span>
+              <small className="field-hint">{t("script.notesHint")}</small>
               <textarea
                 rows="2"
                 value={form.notes}
@@ -421,7 +551,6 @@ export default function PrescriptionForm() {
 
           <h3>{t("script.medicines")}</h3>
           {form.items.map((item, index) => {
-            const started = Boolean(item.medicine_id || item.quantity);
             const selected = medicines.find((medicine) => String(medicine.id) === String(item.medicine_id));
             const expanded = item.expanded !== false;
             const summary = lineText(item, t);
@@ -473,15 +602,31 @@ export default function PrescriptionForm() {
                       />
                     </div>
                     <label>
-                      <span>{t("script.dosage")}</span>
+                      <span className="field-title">{t("script.dosage")}</span>
+                      <small className="field-hint">{t("script.dosageHint")}</small>
                       <input className="input" value={item.dosage} onChange={(e) => updateItem(index, { dosage: e.target.value })} />
                     </label>
+                    <div className="full">
+                      <span className="field-label">{t("script.frequency")}</span>
+                      <small className="field-hint">{t("script.whenHint")}</small>
+                      <div className="checks">
+                        <label className="check-row">
+                          <input type="checkbox" checked={item.day} onChange={(e) => updateItem(index, { day: e.target.checked })} />
+                          <span>{t("script.day")}</span>
+                        </label>
+                        <label className="check-row">
+                          <input type="checkbox" checked={item.afternoon} onChange={(e) => updateItem(index, { afternoon: e.target.checked })} />
+                          <span>{t("script.afternoon")}</span>
+                        </label>
+                        <label className="check-row">
+                          <input type="checkbox" checked={item.night} onChange={(e) => updateItem(index, { night: e.target.checked })} />
+                          <span>{t("script.night")}</span>
+                        </label>
+                      </div>
+                    </div>
                     <label>
-                      <span>{t("script.frequency")}</span>
-                      <input className="input" value={item.frequency} onChange={(e) => updateItem(index, { frequency: e.target.value })} />
-                    </label>
-                    <label>
-                      <span>{t("script.days")}</span>
+                      <span className="field-title">{t("script.days")}</span>
+                      <small className="field-hint">{t("script.daysHint")}</small>
                       <input
                         className="input"
                         type="number"
@@ -490,19 +635,10 @@ export default function PrescriptionForm() {
                         onChange={(e) => updateItem(index, { duration_days: e.target.value })}
                       />
                     </label>
-                    <label>
-                      <span>{t("inv.quantity")}</span>
-                      <input
-                        className="input"
-                        type="number"
-                        min="1"
-                        required={form.items.length === 1 || started}
-                        value={item.quantity}
-                        onChange={(e) => updateItem(index, { quantity: e.target.value })}
-                      />
-                    </label>
+                    {giveCount(item) > 0 && <p className="full muted dose-result">{t("script.give", { n: giveCount(item) })}</p>}
                     <label className="full">
-                      <span>{t("script.instructions")}</span>
+                      <span className="field-title">{t("script.instructions")}</span>
+                      <small className="field-hint">{t("script.instructionsHint")}</small>
                       <input
                         className="input"
                         value={item.instructions}
@@ -524,7 +660,7 @@ export default function PrescriptionForm() {
                   ...current,
                   items: [
                     ...current.items.map((item) =>
-                      item.medicine_id && item.quantity ? { ...item, expanded: false, suggest_open: false } : item,
+                      item.medicine_id && giveCount(item) ? { ...item, expanded: false, suggest_open: false } : item,
                     ),
                     { ...emptyItem },
                   ],

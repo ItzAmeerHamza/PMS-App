@@ -88,26 +88,10 @@ def csrf_headers(client) -> dict:
 
 
 def sign_in_owner(client, email: str, password: str) -> dict:
-    """Password, then the TOTP step. Returns a bearer header for admin calls."""
-    import pyotp
-
+    """Password sign-in. Returns a bearer header for admin calls."""
     started = client.post("/api/v1/owner/login", headers=csrf_headers(client), json={"email": email, "password": password})
     assert started.status_code == 200, started.text
-    body = started.json()
-    secret = body.get("secret")
-    if secret is None:
-        from app.models.db import SessionLocal
-        from app.models import Owner
-
-        db = SessionLocal()
-        try:
-            secret = db.query(Owner).filter(Owner.email == email.strip().lower()).one().totp_secret
-        finally:
-            db.close()
-    code = pyotp.TOTP(secret).now()
-    confirmed = client.post("/api/v1/owner/totp", headers=csrf_headers(client), json={"challenge": body["challenge"], "code": code})
-    assert confirmed.status_code == 200, confirmed.text
-    return {"Authorization": f"Bearer {confirmed.json()['token']}"}
+    return {"Authorization": f"Bearer {started.json()['token']}"}
 
 
 @pytest.fixture

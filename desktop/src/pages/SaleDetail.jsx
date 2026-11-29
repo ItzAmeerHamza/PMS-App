@@ -1,15 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import Modal from "../components/Modal";
 import { localizeError } from "../i18n/catalog";
 import { useI18n } from "../i18n/LanguageContext.jsx";
-import { formatDate, formatDateTime, money } from "../lib/format";
+import { formatDateTime, money } from "../lib/format";
 import { usePharmacy } from "../layout/PharmacyContext";
-
-function batchText(item) {
-  return item.allocations.map((alloc) => `${alloc.batch_number} (${alloc.quantity}) ${formatDate(alloc.expiry_date)}`).join(", ");
-}
 
 export default function SaleDetail() {
   const { id } = useParams();
@@ -34,24 +30,62 @@ export default function SaleDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  async function print() {
-    setError("");
-    setNotice("");
+  const saleRef = useRef(null);
+  saleRef.current = sale;
+
+  async function printBill(automatic) {
+    const current = saleRef.current;
+    if (!current) return;
+    if (!automatic) {
+      setError("");
+      setNotice("");
+    }
     if (!window.pharmacare?.print) {
-      window.print();
+      if (!automatic) window.print();
       return;
     }
     setBusy(true);
     try {
       const result = await window.pharmacare.print();
-      if (!result?.ok) setError(result?.error || "The printer did not accept this page");
-      else setNotice(t("rxDetail.sentTo", { name: result.printer }));
+      if (result?.ok) {
+        setError("");
+        setNotice(t("saleDetail.printed", { number: current.invoice_number, name: result.printer }));
+        return;
+      }
+      const missing = result?.error === "No printer is attached";
+      if (automatic && missing) return;
+      if (automatic) {
+        setNotice(t("saleDetail.savedNotPrinted", { number: current.invoice_number }));
+        return;
+      }
+      setError(result?.error || "The printer did not accept this page");
     } catch {
+      if (automatic) {
+        setNotice(t("saleDetail.savedNotPrinted", { number: current.invoice_number }));
+        return;
+      }
       setError("The printer did not accept this page");
     } finally {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!sale || params.get("created") !== "1" || sale.status === "void") return;
+    const key = `pharmacare-bill-print-${sale.id}`;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled || sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+      printBill(true);
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // Print once, after the saved bill is on screen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sale?.id]);
 
   async function confirmVoid() {
     setBusy(true);
@@ -94,7 +128,7 @@ export default function SaleDetail() {
               {t("saleDetail.void")}
             </button>
           )}
-          <button className="btn ghost" type="button" disabled={busy || isVoid} onClick={print}>
+          <button className="btn ghost" type="button" disabled={busy || isVoid} onClick={() => printBill(false)}>
             {t("saleDetail.print")}
           </button>
           <Link className="btn" to="/billing/new">
@@ -111,115 +145,67 @@ export default function SaleDetail() {
         </div>
       )}
 
-      <div className="pos-layout screen-only">
-        <section className="panel">
-          <table>
-            <thead>
-              <tr>
-                <th>{t("dash.medicine")}</th>
-                <th className="num">{t("sale.price")}</th>
-                <th className="qty-cell">{t("dash.qty")}</th>
-                <th className="num">{t("sale.amount")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sale.items.map((item) => (
-                <tr key={item.id}>
-                  <td>
-                    {item.medicine_name}
-                    <div className="muted">
-                      {t("saleDetail.batches")}: {batchText(item)}
-                    </div>
-                  </td>
-                  <td className="num">{money(item.unit_price)}</td>
-                  <td className="qty-cell">{item.quantity}</td>
-                  <td className="num">{money(item.line_total)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <aside className="panel pos-side">
-          <dl className="totals">
-            <div>
-              <dt>{t("sale.subtotal")}</dt>
-              <dd>{money(sale.subtotal)}</dd>
-            </div>
-            {Number(sale.discount_amount) > 0 && (
-              <div>
-                <dt>{t("sale.discountLine", { p: Number(sale.discount_percent) })}</dt>
-                <dd>− {money(sale.discount_amount)}</dd>
-              </div>
-            )}
-            {Number(sale.tax_amount) > 0 && (
-              <div>
-                <dt>{t("sale.taxLine", { p: Number(sale.tax_percent) })}</dt>
-                <dd>{money(sale.tax_amount)}</dd>
-              </div>
-            )}
-            <div className="grand">
-              <dt>{t("sale.total")}</dt>
-              <dd>{money(sale.total)}</dd>
-            </div>
-            <div>
-              <dt>
-                {t("saleDetail.paid")} · {named("pay", sale.payment_method)}
-              </dt>
-              <dd>{money(sale.amount_paid)}</dd>
-            </div>
-            {Number(sale.change_due) > 0 && (
-              <div>
-                <dt>{t("saleDetail.change")}</dt>
-                <dd>{money(sale.change_due)}</dd>
-              </div>
-            )}
-          </dl>
-          {sale.customer_phone && <p className="muted">{sale.customer_phone}</p>}
-          {sale.notes && <p className="muted">{sale.notes}</p>}
-        </aside>
-      </div>
-
       <article className="print-sheet invoice-sheet">
-        <header className="print-head">
-          <h1>{pharmacy?.name || "PharmaCare"}</h1>
-          {pharmacy?.address && <p>{pharmacy.address}</p>}
-          <p>
-            {[pharmacy?.phone, pharmacy?.license_number ? t("rxDetail.license", { number: pharmacy.license_number }) : ""]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
+        <header className="invoice-brand">
+          <img className="invoice-logo" src="/schwabe-logo.svg" alt="Schwabe Homeopathic" />
+          <h1>{t("nav.shopName")}</h1>
+          <p>{t("nav.branch")}</p>
+          <p>{t("nav.doctor")}</p>
+          {(pharmacy?.phone || pharmacy?.license_number) && (
+            <p>
+              {[pharmacy?.phone, pharmacy?.license_number ? t("rxDetail.license", { number: pharmacy.license_number }) : ""]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          )}
         </header>
-        <h2>{t("saleDetail.printTitle")}</h2>
-        <div className="print-meta">
-          <div>
-            <strong>{customer}</strong>
-            {sale.customer_phone && <div>{sale.customer_phone}</div>}
-          </div>
+        <div className="invoice-title-row">
+          <h2>{t("saleDetail.printTitle")}</h2>
           <div>
             <strong>{sale.invoice_number}</strong>
             <div>{formatDateTime(sale.created_at)}</div>
           </div>
         </div>
-        <table>
+        <div className="print-meta">
+          <div>
+            <span className="invoice-label">{t("dash.patient")}</span>
+            <strong>{customer}</strong>
+            {sale.customer_phone && <div>{sale.customer_phone}</div>}
+          </div>
+          {sale.staff_name && <div>{t("saleDetail.servedBy", { name: sale.staff_name })}</div>}
+        </div>
+        <table className="invoice-table">
           <thead>
             <tr>
               <th>{t("dash.medicine")}</th>
-              <th>{t("dash.batch")}</th>
               <th className="num">{t("sale.price")}</th>
               <th className="num">{t("dash.qty")}</th>
               <th className="num">{t("sale.amount")}</th>
             </tr>
           </thead>
           <tbody>
-            {sale.items.map((item) => (
-              <tr key={item.id}>
-                <td>{item.medicine_name}</td>
-                <td>{batchText(item)}</td>
-                <td className="num">{money(item.unit_price)}</td>
-                <td className="num">{item.quantity}</td>
-                <td className="num">{money(item.line_total)}</td>
-              </tr>
-            ))}
+            {sale.items.map((item) => {
+              const detail = [
+                item.salt,
+                item.strength,
+                item.form ? named("form", item.form) : "",
+                item.pack_size,
+                item.manufacturer,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return (
+                <tr key={item.id}>
+                  <td>
+                    <strong>{item.medicine_name}</strong>
+                    {detail && <div className="invoice-detail">{detail}</div>}
+                  </td>
+                  <td className="num">{money(item.unit_price)}</td>
+                  <td className="num">{item.quantity}</td>
+                  <td className="num">{money(item.line_total)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         <dl className="totals print-totals">
@@ -229,7 +215,7 @@ export default function SaleDetail() {
           </div>
           {Number(sale.discount_amount) > 0 && (
             <div>
-              <dt>{t("sale.discountLine", { p: Number(sale.discount_percent) })}</dt>
+              <dt>{t("sale.discountLine")}</dt>
               <dd>− {money(sale.discount_amount)}</dd>
             </div>
           )}
@@ -256,6 +242,7 @@ export default function SaleDetail() {
             </div>
           )}
         </dl>
+        {sale.notes && <p className="invoice-note">{sale.notes}</p>}
         <p className="print-thanks">{t("saleDetail.thanks")}</p>
       </article>
 

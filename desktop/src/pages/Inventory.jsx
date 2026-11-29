@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import Dropdown from "../components/Dropdown";
 import Modal from "../components/Modal";
-import Pager, { PAGE_SIZE, usePage } from "../components/Pager";
+import Pager, { usePage } from "../components/Pager";
 import StockPanel from "../components/StockPanel";
 import { localizeError } from "../i18n/catalog";
 import { useI18n, withName } from "../i18n/LanguageContext.jsx";
 import { formatDate, money } from "../lib/format";
 import { usePharmacy } from "../layout/PharmacyContext";
 
+const MEDICINE_PAGE_SIZE = 15;
 const FORMS = ["tablet", "capsule", "syrup", "suspension", "injection", "ointment", "cream", "drops", "inhaler", "sachet", "gel"];
 
 const emptyMedicine = {
@@ -35,8 +36,10 @@ export default function Inventory() {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState("");
+  const [company, setCompany] = useState("");
+  const [companies, setCompanies] = useState([]);
   const [lowStock, setLowStock] = useState(false);
-  const [page, setPage] = usePage(`${search}|${lowStock}`);
+  const [page, setPage] = usePage(`${search}|${lowStock}|${company}`);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyMedicine);
@@ -46,6 +49,7 @@ export default function Inventory() {
   const [importOpen, setImportOpen] = useState(false);
   const [importFile, setImportFile] = useState(null);
   const [importing, setImporting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [importError, setImportError] = useState("");
   const [importResult, setImportResult] = useState(null);
   const fileRef = useRef(null);
@@ -60,11 +64,16 @@ export default function Inventory() {
   async function load() {
     if (!pharmacy) return;
     try {
-      const result = await api.medicines(pharmacy.id, { search, lowStock, page, pageSize: PAGE_SIZE });
+      const [result, names] = await Promise.all([
+        api.medicines(pharmacy.id, { search, lowStock, company, page, pageSize: MEDICINE_PAGE_SIZE }),
+        api.companies(pharmacy.id),
+      ]);
       setRows(result.items);
       setTotal(result.total);
+      setCompanies(names);
+      if (company && !names.includes(company)) setCompany("");
       if (page > 1 && result.items.length === 0 && result.total > 0) {
-        setPage(Math.max(1, Math.ceil(result.total / PAGE_SIZE)));
+        setPage(Math.max(1, Math.ceil(result.total / MEDICINE_PAGE_SIZE)));
       }
       setError("");
     } catch (err) {
@@ -74,7 +83,7 @@ export default function Inventory() {
 
   useEffect(() => {
     load();
-  }, [pharmacy, search, lowStock, page]);
+  }, [pharmacy, search, lowStock, company, page]);
 
   function openCreate() {
     setEditing("new");
@@ -143,6 +152,62 @@ export default function Inventory() {
     setImportError("");
     setImportResult(null);
     if (fileRef.current) fileRef.current.value = "";
+  }
+
+  function csvCell(value) {
+    const text = value == null ? "" : String(value);
+    if (/[",\n\r]/.test(text)) return `"${text.replaceAll('"', '""')}"`;
+    return text;
+  }
+
+  function nearestBatch(medicine) {
+    const batches = medicine.batches || [];
+    const stocked = batches.filter((batch) => batch.quantity > 0 && batch.expiry_date);
+    stocked.sort((left, right) => String(left.expiry_date).localeCompare(String(right.expiry_date)));
+    return stocked[0] || batches[0] || null;
+  }
+
+  async function downloadMedicines() {
+    setDownloading(true);
+    setError("");
+    try {
+      const all = await api.medicines(pharmacy.id);
+      const header = "name,sku,salt,company,form,strength,pack,category,barcode,rack,price,reorder,rx,notes,quantity,batch,expiry,cost";
+      const lines = all.map((medicine) => {
+        const batch = nearestBatch(medicine);
+        return [
+          medicine.name,
+          medicine.sku,
+          medicine.salt || medicine.generic_name || "",
+          medicine.manufacturer || "",
+          medicine.form || "",
+          medicine.strength || "",
+          medicine.pack_size || "",
+          medicine.category || "",
+          medicine.barcode || "",
+          medicine.rack_location || "",
+          medicine.unit_price,
+          medicine.reorder_level,
+          medicine.requires_prescription ? "yes" : "no",
+          medicine.notes || "",
+          medicine.quantity_on_hand,
+          batch?.batch_number || "",
+          batch?.expiry_date || "",
+          batch?.cost_price ?? "",
+        ].map(csvCell).join(",");
+      });
+      const csv = `\uFEFF${[header, ...lines].join("\n")}`;
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "medicines.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDownloading(false);
+    }
   }
 
   function downloadSample() {
@@ -219,13 +284,22 @@ export default function Inventory() {
   const formOptions = FORMS.includes(form.form) ? FORMS : [form.form, ...FORMS];
 
   return (
-    <div>
+    <div className="fit-page">
       <div className="page-head">
         <div>
-          <h2>{t("nav.inventory")}</h2>
+          <h2>{t("inv.title")}</h2>
           <p>{t("inv.lead")}</p>
         </div>
         <div className="toolbar">
+          <Dropdown
+            ariaLabel={t("inv.company")}
+            value={company}
+            onChange={setCompany}
+            options={[
+              { value: "", label: t("inv.allCompanies") },
+              ...companies.map((name) => ({ value: name, label: name })),
+            ]}
+          />
           <input
             className="input search"
             placeholder={t("inv.search")}
@@ -234,6 +308,9 @@ export default function Inventory() {
           />
           <button className={`btn ${lowStock ? "" : "ghost"}`} onClick={() => setLowStock((v) => !v)}>
             {t("dash.lowStock")}
+          </button>
+          <button className="btn ghost" type="button" disabled={downloading} onClick={downloadMedicines}>
+            {downloading ? t("inv.downloading") : t("inv.download")}
           </button>
           <button className="btn ghost" onClick={openImport}>
             {t("inv.upload")}
@@ -244,8 +321,9 @@ export default function Inventory() {
         </div>
       </div>
       {error && <div className="error">{localizeError(error, t)}</div>}
-      <section className="panel">
-        <table>
+      <section className="panel med-panel">
+        <div className="table-scroll">
+        <table className="med-table">
           <thead>
             <tr>
               <th>{t("dash.medicine")}</th>
@@ -256,25 +334,27 @@ export default function Inventory() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {rows.map((row) => {
+              const detail = [
+                row.sku,
+                row.strength,
+                row.form ? named("form", row.form) : "",
+                row.pack_size,
+                row.rack_location ? t("inv.rack", { location: row.rack_location }) : "",
+                row.nearest_expiry ? t("inv.exp", { date: formatDate(row.nearest_expiry) }) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return (
               <tr key={row.id}>
-                <td>
-                  <strong>{row.name}</strong>{" "}
-                  {!row.is_active && <span className="badge inactive">{t("status.inactive")}</span>}
-                  {row.requires_prescription && <span className="badge recorded">Rx</span>}
-                  <div className="muted">{row.salt || t("inv.saltNotSet")}</div>
-                  <div className="muted">
-                    {[
-                      row.sku,
-                      row.strength,
-                      row.form ? named("form", row.form) : "",
-                      row.pack_size,
-                      row.rack_location ? t("inv.rack", { location: row.rack_location }) : "",
-                      row.nearest_expiry ? t("inv.exp", { date: formatDate(row.nearest_expiry) }) : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                <td className="med-name">
+                  <div className="med-title">
+                    <strong>{row.name}</strong>
+                    {!row.is_active && <span className="badge inactive">{t("status.inactive")}</span>}
+                    {row.requires_prescription && <span className="badge recorded">Rx</span>}
+                    <span className="muted">{row.salt || t("inv.saltNotSet")}</span>
                   </div>
+                  {detail && <div className="med-meta muted" title={detail}>{detail}</div>}
                 </td>
                 <td>{row.manufacturer || "—"}</td>
                 <td className="qty-cell">
@@ -290,72 +370,78 @@ export default function Inventory() {
                 </td>
                 <td>{money(row.unit_price)}</td>
                 <td className="row-actions">
-                  <button className="btn ghost" onClick={() => openEdit(row)}>
-                    {t("common.edit")}
-                  </button>
-                  <button className="btn ghost" onClick={() => setStockFor(row.id)}>
-                    {t("inv.stock")}
-                  </button>
-                  <button
-                    className="btn ghost"
-                    onClick={() =>
-                      setBatchForm({
-                        medicineId: row.id,
-                        name: row.name,
-                        batch_number: "",
-                        expiry_date: "",
-                        quantity: "",
-                        cost_price: "",
-                        selling_price: row.unit_price,
-                      })
-                    }
-                  >
-                    {t("inv.addStock")}
-                  </button>
-                  <button className="btn ghost" onClick={() => setPendingDelete(row)}>
-                    {t("common.delete")}
-                  </button>
+                  <div className="action-group">
+                    <button className="btn ghost" onClick={() => openEdit(row)}>
+                      {t("common.edit")}
+                    </button>
+                    <button className="btn ghost" onClick={() => setStockFor(row.id)}>
+                      {t("inv.stock")}
+                    </button>
+                    <button
+                      className="btn ghost"
+                      onClick={() =>
+                        setBatchForm({
+                          medicineId: row.id,
+                          name: row.name,
+                          batch_number: "",
+                          expiry_date: "",
+                          quantity: "",
+                          cost_price: "",
+                          selling_price: row.unit_price,
+                        })
+                      }
+                    >
+                      {t("inv.addStock")}
+                    </button>
+                    <button className="btn ghost" onClick={() => setPendingDelete(row)}>
+                      {t("common.delete")}
+                    </button>
+                  </div>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
         {rows.length === 0 && <p className="empty">{t("inv.empty")}</p>}
-        <Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} />
+        </div>
+        <Pager page={page} pageSize={MEDICINE_PAGE_SIZE} total={total} onPage={setPage} />
       </section>
 
       {editing && (
-        <Modal title={editing === "new" ? t("inv.add") : t("inv.editTitle")} onClose={() => setEditing(null)}>
+        <Modal wide title={editing === "new" ? t("inv.add") : t("inv.editTitle")} onClose={() => setEditing(null)}>
           <form onSubmit={saveMedicine}>
-            <div className="form-grid">
+            <p className="form-lead">{t("inv.formHelp")}</p>
+            <div className="form-grid field-grid">
               <label>
-                <span>{t("inv.name")}</span>
+                <span className="field-title">
+                  {t("inv.name")}
+                  <em className="req">{t("inv.required")}</em>
+                </span>
+                <small className="field-hint">{t("inv.nameHint")}</small>
                 <input className="input" required value={form.name} onChange={updateField("name")} placeholder={t("inv.namePlaceholder")} />
               </label>
               <label>
-                <span>{t("inv.sku")}</span>
+                <span className="field-title">
+                  {t("inv.sku")}
+                  <em className="req">{t("inv.required")}</em>
+                </span>
+                <small className="field-hint">{t("inv.skuHint")}</small>
                 <input className="input" required value={form.sku} onChange={updateField("sku")} placeholder={t("inv.skuPlaceholder")} />
               </label>
               <label>
-                <span>{t("inv.salt")}</span>
-                <input
-                  className="input"
-                  value={form.salt}
-                  onChange={updateField("salt")}
-                  placeholder={t("inv.saltPlaceholder")}
-                />
+                <span className="field-title">{t("inv.salt")}</span>
+                <small className="field-hint">{t("inv.saltHint")}</small>
+                <input className="input" value={form.salt} onChange={updateField("salt")} placeholder={t("inv.saltPlaceholder")} />
               </label>
               <label>
-                <span>{t("inv.company")}</span>
-                <input
-                  className="input"
-                  value={form.manufacturer}
-                  onChange={updateField("manufacturer")}
-                  placeholder={t("inv.companyPlaceholder")}
-                />
+                <span className="field-title">{t("inv.company")}</span>
+                <small className="field-hint">{t("inv.companyHint")}</small>
+                <input className="input" value={form.manufacturer} onChange={updateField("manufacturer")} placeholder={t("inv.companyPlaceholder")} />
               </label>
               <label>
-                <span>{t("inv.form")}</span>
+                <span className="field-title">{t("inv.form")}</span>
+                <small className="field-hint">{t("inv.formHint")}</small>
                 <Dropdown
                   value={form.form}
                   onChange={(value) => updateField("form")({ target: { value, type: "text" } })}
@@ -363,66 +449,54 @@ export default function Inventory() {
                 />
               </label>
               <label>
-                <span>{t("inv.strength")}</span>
+                <span className="field-title">{t("inv.strength")}</span>
+                <small className="field-hint">{t("inv.strengthHint")}</small>
                 <input className="input" value={form.strength} onChange={updateField("strength")} placeholder={t("inv.strengthPlaceholder")} />
               </label>
               <label>
-                <span>{t("inv.pack")}</span>
+                <span className="field-title">{t("inv.pack")}</span>
+                <small className="field-hint">{t("inv.packHint")}</small>
                 <input className="input" value={form.pack_size} onChange={updateField("pack_size")} placeholder={t("inv.packPlaceholder")} />
               </label>
               <label>
-                <span>{t("inv.category")}</span>
+                <span className="field-title">{t("inv.category")}</span>
+                <small className="field-hint">{t("inv.categoryHint")}</small>
                 <input className="input" value={form.category} onChange={updateField("category")} placeholder={t("inv.categoryPlaceholder")} />
               </label>
               <label>
-                <span>{t("inv.barcode")}</span>
-                <input className="input" value={form.barcode} onChange={updateField("barcode")} />
-              </label>
-              <label>
-                <span>{t("inv.rackLabel")}</span>
+                <span className="field-title">{t("inv.rackLabel")}</span>
+                <small className="field-hint">{t("inv.rackHint")}</small>
                 <input className="input" value={form.rack_location} onChange={updateField("rack_location")} placeholder={t("inv.rackPlaceholder")} />
               </label>
               <label>
-                <span>{t("inv.sellingPrice")}</span>
-                <input
-                  className="input"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.unit_price}
-                  onChange={updateField("unit_price")}
-                />
+                <span className="field-title">{t("inv.sellingPrice")}</span>
+                <small className="field-hint">{t("inv.priceHint")}</small>
+                <input className="input" type="number" min="0" step="0.01" value={form.unit_price} onChange={updateField("unit_price")} />
               </label>
               <label>
-                <span>{t("inv.reorderLevel")}</span>
-                <input
-                  className="input"
-                  type="number"
-                  min="0"
-                  value={form.reorder_level}
-                  onChange={updateField("reorder_level")}
-                />
+                <span className="field-title">{t("inv.reorderLevel")}</span>
+                <small className="field-hint">{t("inv.reorderHint")}</small>
+                <input className="input" type="number" min="0" value={form.reorder_level} onChange={updateField("reorder_level")} />
               </label>
               <div className="full checks">
                 <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={form.requires_prescription}
-                    onChange={updateField("requires_prescription")}
-                  />
-                  <span>{t("inv.rxRequired")}</span>
+                  <input type="checkbox" checked={form.requires_prescription} onChange={updateField("requires_prescription")} />
+                  <span>
+                    {t("inv.rxRequired")}
+                    <small className="field-hint">{t("inv.rxHint")}</small>
+                  </span>
                 </label>
                 <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={form.is_active}
-                    onChange={updateField("is_active")}
-                  />
-                  <span>{t("inv.active")}</span>
+                  <input type="checkbox" checked={form.is_active} onChange={updateField("is_active")} />
+                  <span>
+                    {t("inv.active")}
+                    <small className="field-hint">{t("inv.activeHint")}</small>
+                  </span>
                 </label>
               </div>
               <label className="full">
-                <span>{t("patients.notes")}</span>
+                <span className="field-title">{t("patients.notes")}</span>
+                <small className="field-hint">{t("inv.notesHint")}</small>
                 <textarea rows="2" value={form.notes} onChange={updateField("notes")} placeholder={t("inv.notesPlaceholder")} />
               </label>
             </div>

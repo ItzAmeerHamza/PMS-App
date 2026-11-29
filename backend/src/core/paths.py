@@ -18,7 +18,16 @@ from pathlib import Path
 
 APP_DIR_NAME = "PharmaCare"
 DB_FILENAME = "pharmacy.db"
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resource_root() -> Path:
+    """Source tree in development, the unpacked bundle when frozen by PyInstaller."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parents[2]
+
+
+BACKEND_ROOT = resource_root()
 
 
 def is_production() -> bool:

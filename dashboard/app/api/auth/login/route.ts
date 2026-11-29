@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cloudCsrf, cloudPost } from "@/lib/cloud";
-import { clientAuthBody } from "@/lib/view";
+
+const SESSION = "pharmacare_session";
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
@@ -13,7 +14,15 @@ export async function POST(request: NextRequest) {
     const response = await cloudPost("/api/v1/owner/login", { email: body.email, password: body.password }, proof.token, proof.cookie);
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) return NextResponse.json({ detail: payload.detail || "Sign-in failed" }, { status: response.status });
-    return NextResponse.json(clientAuthBody(payload));
+    const out = NextResponse.json({ ok: true, expires_at: payload.expires_at });
+    out.cookies.set(SESSION, payload.token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 12,
+    });
+    return out;
   } catch {
     return NextResponse.json({ detail: "The owner service did not respond" }, { status: 503 });
   }

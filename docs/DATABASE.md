@@ -80,7 +80,7 @@ pharmacies
         id PK, invoice_number UNIQUE ("INV-" + zero-padded id),
         customer_name, customer_phone,
         subtotal, discount_percent, discount_amount, tax_percent, tax_amount,
-        total, payment_method (cash | card | bank_transfer | other),
+        total, payment_method (cash; older rows may still say card, bank_transfer, or other),
         amount_paid, change_due, notes, status (paid | void),
         voided_at, void_reason, created_at
         |

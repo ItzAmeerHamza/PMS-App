@@ -12,7 +12,8 @@ from ..auth.service import staff_from_token
 from ..billing.router import router as billing_router
 from ..core.config import settings
 from ..core.database import SessionLocal, get_engine
-from ..core.migrate import run_migrations
+from ..core.migrate import head_revision, run_migrations
+from ..core.outbox import SCHEMA_VERSION
 from ..dashboard.router import router as dashboard_router
 from ..inventory.router import router as inventory_router
 from ..patients.router import router as patient_router
@@ -65,6 +66,7 @@ async def lifespan(_app: FastAPI):
     finally:
         if worker is not None:
             worker.stop()
+        get_engine().dispose()
 
 
 app = FastAPI(
@@ -92,12 +94,16 @@ PUBLIC_PATHS = {
     "/openapi.json",
     "/api/v1/auth/login",
     "/api/v1/auth/setup",
+    "/api/v1/auth/recover",
 }
 
 
 @app.middleware("http")
 async def require_store_manager(request: Request, call_next):
     path = request.url.path
+    launch_secret = os.environ.get("PHARMACARE_LAUNCH_SECRET", "")
+    if launch_secret and request.headers.get("x-pharmacare-launch") != launch_secret:
+        return JSONResponse(status_code=401, content={"detail": "Launch secret required"})
     request.state.staff_id = None
     request.state.pharmacy_id = None
     if request.method == "OPTIONS" or path in PUBLIC_PATHS or path.startswith("/docs"):
@@ -143,4 +149,9 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy",
+        "app_version": settings.app_version,
+        "schema_revision": head_revision(),
+        "schema_version": SCHEMA_VERSION,
+    }

@@ -1,6 +1,6 @@
 # Current development status
 
-Last updated: 26 November 2026, at the end of phase 07 Part B (local sync worker).
+Last updated: 29 November 2026, at the end of phase 09 Part B (readiness review). **Not production-ready.**
 
 **Where the project stands:** the offline shop app is feature-complete for local inventory, patients, prescriptions, and billing, and runs with no internet. Since phase 06 every product, stock, patient, and prescription change also writes a durable sync event in the same transaction (`sync_outbox`). The cloud side exists as `cloud-api/` (FastAPI + PostgreSQL ingest and owner read API), tested locally and **not deployed**. The shop PC can now upload that outbox: a background worker in the local API, device-code activation, a one-time bootstrap of older rows, and a sync indicator in the desktop shell (phase 07 Part B). There is still no owner dashboard (08) or Windows installer (09). Nothing is sent until a manager enters a device code.
 
@@ -36,8 +36,8 @@ Stop when the phase file says stop.
 | 7 | `phases/07-cloud-backend.md` Part A | Railway FastAPI + PostgreSQL ingest | **done** (26 Nov 2026), not deployed |
 | 8 | `phases/07-cloud-backend.md` Part B | Local sync worker, bootstrap, desktop indicator | **done** (26 Nov 2026) |
 | 9 | `phases/08-admin-dashboard.md` | Next.js owner dashboard | not started |
-| 10 | `phases/09-testing-and-deployment.md` Part A | Windows installer | not started |
-| 11 | `phases/09-testing-and-deployment.md` Part B | Final security and readiness review | not started |
+| 10 | `phases/09-testing-and-deployment.md` Part A | Windows installer | **scripts done** (29 Nov 2026), installer not built |
+| 11 | `phases/09-testing-and-deployment.md` Part B | Final security and readiness review | **done** (29 Nov 2026). Not production-ready |
 
 Part B of a file starts only after Part A is marked done and the user asks to continue.
 
@@ -300,7 +300,7 @@ Verified by reading the code, by the phase 02 test suite, and by running the API
 
 - Local API: `python run.py` in `backend/` serves FastAPI on `127.0.0.1:8000`.
 - Desktop UI: Electron + React with dashboard, billing (list, counter, bill detail), inventory, patients, and prescriptions in English, Urdu, and Roman Urdu.
-- Auth: first-run setup with a chosen password, Argon2id, manager login, bearer token in `localStorage`, 14-day server session in `staff_sessions`, audit rows.
+- Auth: first-run setup with a chosen password, Argon2id, hashed session tokens, recovery code, password change, and login rate limiting. See `docs/LOCAL_AUTHENTICATION.md`.
 - Database: Alembic migrations on startup, foreign keys and WAL on, `public_id` and `version` on core rows, backup and restore.
 - Inventory: medicines, CSV import, batches, expiry, reorder level, low-stock and expiring lists, expired badges. Stock is taken from unexpired batches only, earliest expiry first (`allocate_stock`). Every quantity change is in the `stock_movements` ledger; the Stock panel shows batches, history, and manual adjustment with a reason.
 - Patients: create, search by name, phone, or full name, repeat-visitor badge, visit count and last visit, removal as a tombstone that keeps history, scoped to the signed-in pharmacy. Editing exists in the API only.
@@ -327,20 +327,20 @@ Verified by reading the code, by the phase 02 test suite, and by running the API
 - Scheduled backups and copying backups off the PC.
 - A screen to change the manager password (only first-run setup exists).
 - Desktop (React) automated tests.
-- Owner dashboard, TOTP, and owner sessions.
-- PharmaCare Windows installer. The root electron-builder config belongs to the unused store system.
-- Electron does not launch or supervise FastAPI.
+- Owner MFA. Password sign-in, an HTTP-only dashboard cookie, CSRF, and login rate limiting exist. The one-time code was removed at the owner's request.
+- A built PharmaCare Windows installer. The NSIS config is in `desktop/package.json`; the `.exe` was not produced. The root electron-builder config still belongs to the unused store system.
+- A packaged Electron app starts and stops the API (`desktop/electron/main.js`). Development still uses two processes. The Windows installer that would ship that build was not produced.
 - Bundled fonts. The UI loads them from Google.
 - Screens for manual stock adjustment and patient editing.
 
 ## Known hazards
 
 - **Uncommitted work.** Phases 06, 07 Part A, and 07 Part B are not committed. The last commit is `7df91d5` (phases 02–05).
-- **Cloud not production-ready.** No rate limiting, owner TOTP, cookie sessions, or CSRF yet; bearer owner tokens are a Part A stopgap. Do not deploy with real patient data before phase 08 and the pre-launch list in `docs/RAILWAY_DEPLOYMENT.md`.
+- **Cloud not production-ready.** Owner login is rate-limited and the dashboard session cookie is HTTP-only. There is no owner MFA (removed on request). Sync push is not rate-limited. Nothing is deployed. See `docs/RAILWAY_DEPLOYMENT.md`.
 - **Developer database migrated.** On 26 November 2026, at the user's request, `backend/data/pharmacy.db` was migrated from the pre-Alembic schema to `0002_identity_and_audit` with `run_migrations()`. Backup written: `backend/data/backups/pharmacy-20261126T101419430233Z-pre-migration-legacy.db`. Row counts unchanged (pharmacies 1, staff 1, medicines 8, stock_batches 8, patients 4, prescriptions 3, prescription_items 4); `public_id` present and unique on all 6 tables; integrity ok; WAL; 0 foreign-key violations. `alembic current` reports `0002_identity_and_audit (head)` and a second `alembic upgrade head` is a no-op. Its existing password keeps working and becomes Argon2id on the next sign-in. Backups and WAL files are git-ignored.
 - **Backups are not encrypted.** `CLAUDE.md` requires encrypted SQLite backups with a tested restore. Phase 02 backups (`backend/src/core/backup.py`) are plain SQLite copies containing patient data. No phase file owns encryption yet. Decide where it lands (phase 03 supporting change, or phase 09 with Windows credential storage for the key) before real shop data exists.
 - Resolved in phase 03: expired batches are marked "Expired" on the dashboard and in the Stock panel, and Inventory shows "N expired" beside Qty. Qty itself still includes expired units (by design: it is what is physically on the shelf); billing refuses them.
-- **No password reset.** If the manager forgets the password there is no reset screen. Recovery today: restore a backup, or a developer edits the `staff` row. Plan a reset path before shops use the app.
+- **Lost password and recovery code.** The app will not reset them without the recovery code. Restore a backup from before they were lost. See `docs/LOCAL_AUTHENTICATION.md`.
 - **Orphan rows are reported, not fixed.** If an old file has foreign-key violations, startup logs table names and counts; updating such a row will fail.
 - Unused clinic models share table names with the live models. Do not import them.
 - Unused store-system code must not be wired back in.
@@ -350,8 +350,100 @@ Verified by reading the code, by the phase 02 test suite, and by running the API
 - Patient and prescription routes enforce the signed-in pharmacy; inventory and billing still trust the `pharmacy_id` in the request.
 - The old dispense endpoint now writes `dispense` movements but still no sale or allocation row, so it cannot be voided. The UI does not call it.
 - Pre-ledger history is only the opening balance plus `sale_allocations`.
-- Installed builds must set `PHARMACARE_ENV=production` or run as a frozen binary, or the data goes to the source-tree default. Phase 09 must wire this.
+- A frozen API sets `PHARMACARE_ENV=production` and stores data outside the install folder. `python run.py` still uses `backend/data` unless `PHARMACARE_DATA_DIR` is set.
+
+## Phase 09 Part A — what was done
+
+Packaging scripts only. **No `PharmacyManager-Setup-0.1.0.exe` was produced.** This work was done on macOS.
+
+- `backend/launcher.py` listens only on `127.0.0.1`, prints `PHARMACARE_READY port=…`, and in production requires `PHARMACARE_LAUNCH_SECRET`. `python run.py` is still the development entry.
+- Startup refuses a database revision this build does not know, and does not change that file. `/health` reports app version `0.1.0`, Alembic head `0006_sync_state`, and sync `schema_version` 1. Shutdown stops the sync worker and closes the database.
+- `backend/pharmacare-backend.spec` and `backend/scripts/build_backend.sh` build one PyInstaller file and do not collect `pharmacy.db`.
+- A packaged Electron app starts that file, waits for health, opens the window, shows a dialog if it does not start, and stops the process on quit. Development still uses Vite on port 5173 and does not spawn the API.
+- `desktop/package.json` has the NSIS config. The artifact name is `PharmacyManager-Setup-${version}.exe`. Uninstall does not delete `%LOCALAPPDATA%\PharmaCare`. The build is not code-signed.
+- `docs/WINDOWS_PACKAGING.md` has the Windows commands and the checklist that was not run.
+
+Evidence, 29 November 2026:
+
+- `cd backend && .venv/bin/pytest` → **108 passed**, 0 failed.
+- The new tests refuse `PHARMACARE_HOST=0.0.0.0`, migrate an already populated SQLite file without losing its rows, keep `public_id` across a second launch, leave a newer Alembic revision untouched, and require the launch secret when it is set.
+
+Not verified: every item in the manual checklist in `docs/WINDOWS_PACKAGING.md`. PyInstaller was not run. electron-builder was not run. No Windows machine was used.
+
+## Phase 09 Part B — readiness review
+
+This is a review, not a new feature. **The system is not production-ready.** Nothing was deployed.
+
+### Implemented
+
+- Shop app, offline: inventory, patients, prescriptions, cash billing, local login, migrations, backups, sync outbox, and a background upload worker.
+- Cloud API, local PostgreSQL only: device push, owner password sign-in, read-only admin routes. Not on Railway.
+- Owner dashboard in `dashboard/`: read-only shops, inventory, patients, prescriptions, and sync freshness. HTTP-only session cookie. Not on Vercel.
+- Packaging scripts for a Windows installer. The installer file does not exist.
+
+### Files changed in this part
+
+`docs/PROGRESS.md`, `docs/RAILWAY_DEPLOYMENT.md`, `docs/VERCEL_DEPLOYMENT.md`, `docs/BACKUP_AND_RECOVERY.md`. No application code.
+
+### Tests actually run on 29 November 2026
+
+- `cd backend && .venv/bin/pytest` → **108 passed**, 0 failed (run during Part A, same day; Part B did not change backend code).
+- `cd cloud-api && .venv/bin/pytest` → **31 passed**, 0 failed, against local PostgreSQL `pharmacare_cloud_test`.
+- `cd dashboard && npm test` → **7 passed** (earlier the same day, after the one-time code was removed).
+
+### End-to-end
+
+Not verified. There is no packaged app to install. A fresh offline shop, activation, PostgreSQL rows, and the owner looking at that shop in the dashboard were not run as one sequence.
+
+### Failures
+
+Covered by the automated suites, not by a packaged install: offline local writes, a closed cloud port, a dropped acknowledgement, process restart with pending events, duplicate events, ordering, an interrupted bootstrap, a newer database revision left unchanged, a missing launch secret, and backup restore. A Windows uninstall that leaves the database in place was not run.
+
+### Three shops
+
+Not run as a dashboard walk-through. Existing tests cover two shops with separate SQLite files, device tokens that cannot read the other shop, and separate PostgreSQL rows for the same `public_id`. The dashboard shop selector is implemented and was not exercised against three live shops in this review.
+
+### Security
+
+- Shop passwords are Argon2id. Tests reject a hard-coded `store123`.
+- Owner sign-in is a password. MFA was removed on request. The dashboard cookie is HttpOnly, SameSite=Lax, Secure in production, and expires in 12 hours. Login is rate-limited. CSRF covers login and logout.
+- Device secrets are SHA-256 in PostgreSQL. On the shop PC they are DPAPI on Windows (not run) or a mode-0600 file.
+- Admin routes reject a device token. Device routes reject an owner token. Covered by the cloud tests.
+- Business queries use the ORM. The migration check runs a fixed `PRAGMA foreign_key_check`, not a query built from user input.
+- Packaged Electron keeps context isolation and `nodeIntegration: false`, binds `127.0.0.1`, and requires a per-launch secret. Development does not spawn the API.
+- Access logs drop query strings. Sync errors store codes, not patient names. Backups are plain SQLite copies and are not encrypted.
+- `.gitignore` excludes `.env`, `backend/data/*.db`, and `backend/data/secrets/`. No installer exists, so no secrets were packed into one.
+
+### Hosts
+
+Railway and Vercel docs now list the env vars, the migration command, and the health check. Commercial use likely needs a paid Railway plan and a non-Hobby Vercel plan. Neither host was deployed.
+
+Operator must supply: Railway `DATABASE_URL`, a one-time `OWNER_PASSWORD` (at least 12 characters) for `create-owner`, `COOKIE_SECURE=true`, and Vercel `CLOUD_API_URL`. Device tokens are created later and shown once. They are not service variables.
+
+### Performance
+
+The sync worker test drains 3000 synthetic events in batches of 100. No new index was added. Redis and Kafka were not added. A shop-sized load of thousands of patients was not timed in this review.
+
+### Compliance
+
+Pakistani privacy, health-record, pharmacy licensing, and retention rules were not reviewed by a lawyer. They need external verification before real patient data is stored in the cloud.
+
+### Not ready
+
+Do not give this to a shop as a production system. The Windows installer was not built, the cloud and dashboard were not deployed, owner MFA is off, backups are unencrypted, and the full install checklist in `docs/WINDOWS_PACKAGING.md` was not run.
+
+## Local authentication hardening — 29 November 2026
+
+The shop already signed in offline. This pass closed the remaining gaps from the offline-auth request. It is not a new roadmap phase.
+
+- Migration `0007_local_auth_sessions`: session rows store SHA-256 of the token, plus `revoked_at` and `last_used_at`. Existing sessions were dropped. `staff` gained `updated_at` and `last_login_at`. `manager_recovery` stores only an Argon2id verifier.
+- Sessions last 12 hours and end after 8 hours idle. Eight failures for one username in 15 minutes return 429.
+- `POST /api/v1/auth/change-password` and `POST /api/v1/auth/recover`. Setup and the first sign-in without a recovery row show a code once.
+- Electron keeps the raw token in the main process. The renderer no longer uses `localStorage` for it. Restarting the app asks for the password again.
+- Passwords and recovery codes are not written to `sync_outbox`.
+
+Evidence: `cd backend && .venv/bin/pytest` → **116 passed**, 0 failed.
 
 ## Next step
 
-Part B is done. Next file, only in a later session: `phases/08-admin-dashboard.md` (the owner dashboard). Do not start it until the user asks. The cloud API is still not deployed.
+The phase list is finished. Do not start another feature from this review. Build the Windows installer on a Windows PC using `docs/WINDOWS_PACKAGING.md` when you want that file. Deploy Railway or Vercel only if you explicitly ask.

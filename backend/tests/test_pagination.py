@@ -52,6 +52,27 @@ def test_medicine_pages_match_the_full_search_and_low_stock_filter(demo_client, 
     assert demo_client.get(f"/api/v1/inventory/medicines?pharmacy_id={pid}&page=0", headers=auth(manager)).status_code == 422
 
 
+def test_company_filter_lists_only_that_company(demo_client, manager):
+    pid, get, post = _client(demo_client, manager)
+    expiry = (date.today() + timedelta(days=400)).isoformat()
+    for name, company in (("Mektum One", "Mektum"), ("Mektum Two", "Mektum"), ("Other Brand", "Other Labs")):
+        post("/inventory/medicines", {
+            "pharmacy_id": pid, "sku": name.replace(" ", "-"), "name": name, "manufacturer": company,
+            "unit_price": "5.00",
+            "initial_batch": {"batch_number": name, "expiry_date": expiry, "quantity": 10},
+        })
+
+    companies = get(f"/inventory/medicines/companies?pharmacy_id={pid}")
+    assert "Mektum" in companies
+    assert companies == sorted(companies, key=str.casefold)
+
+    listed = get(f"/inventory/medicines?pharmacy_id={pid}&company=Mektum")
+    assert [row["name"] for row in listed] == ["Mektum One", "Mektum Two"]
+    page = get(f"/inventory/medicines?pharmacy_id={pid}&company=Mektum&page=1&page_size=1")
+    assert page["total"] == 2
+    assert [row["name"] for row in page["items"]] == ["Mektum One"]
+
+
 def test_patient_and_prescription_pages_keep_order(demo_client, manager):
     pid, get, post = _client(demo_client, manager)
     medicine = get(f"/inventory/medicines?pharmacy_id={pid}")[0]

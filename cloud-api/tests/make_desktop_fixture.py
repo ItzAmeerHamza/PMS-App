@@ -54,7 +54,7 @@ with TestClient(app) as client:
                                              {"medicine_id": amox["id"], "quantity": 4, "duration_days": 2}]})
     sale = post("/billing/sales", {"pharmacy_id": pid, "prescription_id": rx1["id"],
                                    "items": [{"medicine_id": para["id"], "quantity": 6}, {"medicine_id": amox["id"], "quantity": 4}]})
-    post("/billing/sales", {"pharmacy_id": pid, "items": [{"medicine_id": para["id"], "quantity": 3}], "payment_method": "card"})
+    post("/billing/sales", {"pharmacy_id": pid, "items": [{"medicine_id": para["id"], "quantity": 3}], "payment_method": "cash"})
     rx2 = post("/prescriptions/", {"pharmacy_id": pid, "patient_id": omar["id"], "items": [{"medicine_id": para["id"], "quantity": 2}]})
     post(f"/prescriptions/{rx2['id']}/cancel")
     post(f"/billing/sales/{sale['id']}/void", {"reason": "Returned (synthetic)"})

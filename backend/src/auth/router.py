@@ -33,6 +33,31 @@ def first_run_setup(payload: schemas.SetupIn, db: Session = Depends(get_db)):
 def login(payload: schemas.LoginIn, db: Session = Depends(get_db)):
     try:
         return service.login(db, payload.username, payload.password)
+    except service.TooManyAttempts as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+
+
+@router.post("/change-password", response_model=schemas.LoginOut)
+def change_password(payload: schemas.PasswordChange, request: Request, db: Session = Depends(get_db)):
+    try:
+        return service.change_password(db, _bearer_token(request), payload.current_password, payload.new_password)
+    except service.SetupError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except ValueError as exc:
+        status = 401 if str(exc) == "Sign in required" else 400
+        raise HTTPException(status_code=status, detail=str(exc))
+
+
+@router.post("/recover", response_model=schemas.LoginOut)
+def recover(payload: schemas.RecoverIn, db: Session = Depends(get_db)):
+    try:
+        return service.recover_password(db, payload.username, payload.recovery_code, payload.new_password)
+    except service.TooManyAttempts as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
+    except service.SetupError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=401, detail=str(exc))
 

@@ -22,6 +22,19 @@ from .paths import BACKEND_ROOT
 log = logging.getLogger("pharmacare.migrate")
 
 
+class DatabaseTooNew(RuntimeError):
+    """The file was written by a newer Pharmacy Manager. Do not migrate or open it."""
+
+
+def revision_is_newer(current: str | None, head: str) -> bool:
+    """True when ``current`` is not this build's head and not one of its ancestors."""
+    if current is None or current == head:
+        return False
+    script = ScriptDirectory.from_config(alembic_config())
+    known = {rev.revision for rev in script.walk_revisions(base="base", head=head)}
+    return current not in known
+
+
 def alembic_config(connection=None) -> Config:
     cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
@@ -47,6 +60,11 @@ def run_migrations(engine: Engine | None = None, backup: bool = True) -> dict:
         current = MigrationContext.configure(conn).get_current_revision()
         has_tables = bool(inspect(conn).get_table_names())
     head = head_revision()
+    if revision_is_newer(current, head):
+        raise DatabaseTooNew(
+            f"This database is at {current}, which is newer than this app ({head}). "
+            "Install the newer Pharmacy Manager. This file was not changed."
+        )
 
     backup_path = None
     if backup and has_tables and current != head:

@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 
 from argon2 import PasswordHasher
@@ -11,9 +12,14 @@ from .. import models
 from ..core.audit import record_audit
 from ..core.transaction import business_transaction
 
-TOKEN_DAYS = 14
+SESSION_HOURS = 12
+IDLE_HOURS = 8
 MIN_PASSWORD_LENGTH = 8
 MANAGER_ROLE = "store_manager"
+LOGIN_WINDOW_SECONDS = 15 * 60
+LOGIN_MAX_FAILURES = 8
+
+_login_failures: dict[str, list[float]] = {}
 
 # Argon2id with argon2-cffi's defaults (RFC 9106 low-memory profile).
 _hasher = PasswordHasher()
@@ -66,6 +72,53 @@ def validate_new_password(password: str) -> None:
         raise SetupError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
 
 
+def clear_login_limits() -> None:
+    _login_failures.clear()
+
+
+def _login_key(username: str) -> str:
+    return (username or "").strip().casefold()
+
+
+def login_is_limited(username: str) -> bool:
+    now = time.monotonic()
+    key = _login_key(username)
+    recent = [stamp for stamp in _login_failures.get(key, []) if now - stamp < LOGIN_WINDOW_SECONDS]
+    _login_failures[key] = recent
+    return len(recent) >= LOGIN_MAX_FAILURES
+
+
+def note_login_failure(username: str) -> None:
+    _login_failures.setdefault(_login_key(username), []).append(time.monotonic())
+
+
+class TooManyAttempts(ValueError):
+    pass
+
+
+def _aware(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _new_recovery_code(db: Session, staff: models.Staff) -> str:
+    code = secrets.token_urlsafe(18)
+    now = datetime.now(timezone.utc)
+    row = db.query(models.ManagerRecovery).filter(models.ManagerRecovery.staff_id == staff.id).first()
+    if row is None:
+        db.add(models.ManagerRecovery(staff_id=staff.id, code_hash=hash_password(code), created_at=now))
+    else:
+        row.code_hash = hash_password(code)
+        row.created_at = now
+        row.used_at = None
+    return code
+
+
 def serialize_staff(staff: models.Staff) -> dict:
     pharmacy = staff.pharmacy
     return {
@@ -85,24 +138,40 @@ def serialize_staff(staff: models.Staff) -> dict:
 
 def _new_session(db: Session, staff: models.Staff) -> str:
     token = secrets.token_hex(32)
+    now = datetime.now(timezone.utc)
     db.add(
         models.StaffSession(
-            token=token,
             staff_id=staff.id,
-            expires_at=datetime.now(timezone.utc) + timedelta(days=TOKEN_DAYS),
+            token_hash=_token_hash(token),
+            created_at=now,
+            expires_at=now + timedelta(hours=SESSION_HOURS),
+            last_used_at=now,
         )
     )
     return token
 
 
+def _revoke_all(db: Session, staff_id: int) -> None:
+    now = datetime.now(timezone.utc)
+    (
+        db.query(models.StaffSession)
+        .filter(models.StaffSession.staff_id == staff_id, models.StaffSession.revoked_at.is_(None))
+        .update({models.StaffSession.revoked_at: now}, synchronize_session=False)
+    )
+
+
 def login(db: Session, username: str, password: str) -> dict:
+    submitted = (username or "").strip()
+    if login_is_limited(submitted):
+        raise TooManyAttempts("Too many sign-in attempts. Wait and try again.")
     staff = (
         db.query(models.Staff)
         .options(joinedload(models.Staff.pharmacy))
-        .filter(models.Staff.username == username.strip())
+        .filter(models.Staff.username == submitted)
         .first()
     )
     if not staff or not staff.is_active or not verify_password(password, staff.password_hash):
+        note_login_failure(submitted)
         with business_transaction(db):
             # No username in the row: it may be a mistyped password.
             record_audit(db, "auth.login_failed", pharmacy_id=staff.pharmacy_id if staff else None, staff_id=None, entity_type="staff")
@@ -111,39 +180,59 @@ def login(db: Session, username: str, password: str) -> dict:
         raise ValueError("This sign-in is for the store manager")
     with business_transaction(db):
         if needs_rehash(staff.password_hash):
-            # Explicit upgrade path for PBKDF2 hashes from before phase 02.
             staff.password_hash = hash_password(password)
             record_audit(db, "auth.password_rehashed", pharmacy_id=staff.pharmacy_id, staff_id=staff.id, entity_type="staff")
+        now = datetime.now(timezone.utc)
+        staff.last_login_at = now
+        staff.updated_at = now
+        recovery_code = None
+        if db.query(models.ManagerRecovery.id).filter(models.ManagerRecovery.staff_id == staff.id).first() is None:
+            recovery_code = _new_recovery_code(db, staff)
         token = _new_session(db, staff)
         record_audit(db, "auth.login", pharmacy_id=staff.pharmacy_id, staff_id=staff.id, entity_type="staff")
-    return {"token": token, **serialize_staff(staff)}
+    body = {"token": token, **serialize_staff(staff)}
+    if recovery_code:
+        body["recovery_code"] = recovery_code
+    return body
 
 
 def staff_from_token(db: Session, token: str) -> models.Staff | None:
+    if not token:
+        return None
     session = (
         db.query(models.StaffSession)
         .options(joinedload(models.StaffSession.staff).joinedload(models.Staff.pharmacy))
-        .filter(models.StaffSession.token == token)
+        .filter(models.StaffSession.token_hash == _token_hash(token), models.StaffSession.revoked_at.is_(None))
         .first()
     )
     if not session or not session.staff or not session.staff.is_active:
         return None
-    expires = session.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=timezone.utc)
-    if expires < datetime.now(timezone.utc):
+    now = datetime.now(timezone.utc)
+    if _aware(session.expires_at) < now:
         with business_transaction(db):
-            db.delete(session)
+            session.revoked_at = now
         return None
+    idle_from = session.last_used_at or session.created_at
+    if idle_from and now - _aware(idle_from) > timedelta(hours=IDLE_HOURS):
+        with business_transaction(db):
+            session.revoked_at = now
+        return None
+    if session.last_used_at is None or now - _aware(session.last_used_at) > timedelta(minutes=1):
+        with business_transaction(db):
+            session.last_used_at = now
     return session.staff
 
 
 def logout(db: Session, token: str) -> None:
-    session = db.query(models.StaffSession).filter(models.StaffSession.token == token).first()
+    session = (
+        db.query(models.StaffSession)
+        .filter(models.StaffSession.token_hash == _token_hash(token), models.StaffSession.revoked_at.is_(None))
+        .first()
+    )
     if session:
         staff = session.staff
         with business_transaction(db):
-            db.delete(session)
+            session.revoked_at = datetime.now(timezone.utc)
             record_audit(db, "auth.logout", pharmacy_id=staff.pharmacy_id if staff else None, staff_id=session.staff_id, entity_type="staff")
 
 
@@ -201,7 +290,57 @@ def first_run_setup(db: Session, payload) -> dict:
         db.add(staff)
         db.flush()
         record_audit(db, "auth.setup", pharmacy_id=pharmacy.id, staff_id=staff.id, entity_type="staff")
+        recovery_code = _new_recovery_code(db, staff)
+        now = datetime.now(timezone.utc)
+        staff.last_login_at = now
+        staff.updated_at = now
         token = _new_session(db, staff)
         record_audit(db, "auth.login", pharmacy_id=pharmacy.id, staff_id=staff.id, entity_type="staff")
     db.refresh(staff)
-    return {"token": token, **serialize_staff(staff)}
+    return {"token": token, "recovery_code": recovery_code, **serialize_staff(staff)}
+
+
+def change_password(db: Session, token: str, current_password: str, new_password: str) -> dict:
+    staff = staff_from_token(db, token)
+    if not staff:
+        raise ValueError("Sign in required")
+    validate_new_password(new_password)
+    if not verify_password(current_password, staff.password_hash):
+        raise ValueError("Current password is incorrect")
+    with business_transaction(db):
+        now = datetime.now(timezone.utc)
+        staff.password_hash = hash_password(new_password)
+        staff.updated_at = now
+        _revoke_all(db, staff.id)
+        recovery_code = _new_recovery_code(db, staff)
+        fresh = _new_session(db, staff)
+        record_audit(db, "auth.password_changed", pharmacy_id=staff.pharmacy_id, staff_id=staff.id, entity_type="staff")
+    return {"token": fresh, "recovery_code": recovery_code, **serialize_staff(staff)}
+
+
+def recover_password(db: Session, username: str, recovery_code: str, new_password: str) -> dict:
+    submitted = (username or "").strip()
+    if login_is_limited(submitted):
+        raise TooManyAttempts("Too many sign-in attempts. Wait and try again.")
+    validate_new_password(new_password)
+    staff = (
+        db.query(models.Staff)
+        .options(joinedload(models.Staff.pharmacy), joinedload(models.Staff.recovery))
+        .filter(models.Staff.username == submitted, models.Staff.is_active.is_(True))
+        .first()
+    )
+    row = staff.recovery if staff else None
+    if not staff or staff.role != MANAGER_ROLE or row is None or row.used_at is not None or not verify_password(recovery_code or "", row.code_hash):
+        note_login_failure(submitted)
+        raise ValueError("Username or recovery code is incorrect")
+    with business_transaction(db):
+        now = datetime.now(timezone.utc)
+        row.used_at = now
+        staff.password_hash = hash_password(new_password)
+        staff.updated_at = now
+        staff.last_login_at = now
+        _revoke_all(db, staff.id)
+        rotated = _new_recovery_code(db, staff)
+        token = _new_session(db, staff)
+        record_audit(db, "auth.password_recovered", pharmacy_id=staff.pharmacy_id, staff_id=staff.id, entity_type="staff")
+    return {"token": token, "recovery_code": rotated, **serialize_staff(staff)}

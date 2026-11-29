@@ -1,11 +1,9 @@
-"""Owner TOTP, cookie session, CSRF, and login rate limit."""
-
-import pyotp
+"""Owner password session, cookie, CSRF, and login rate limit."""
 
 from .conftest import OWNER, csrf_headers, sign_in_owner
 
 
-def test_mfa_enrollment_wrong_code_and_cookie_session(client, db_engine):
+def test_password_starts_a_cookie_session(client, db_engine):
     from app.models.db import SessionLocal
     from app.services.accounts import create_owner
     from app.auth.guard import SESSION_COOKIE
@@ -18,17 +16,10 @@ def test_mfa_enrollment_wrong_code_and_cookie_session(client, db_engine):
     started = client.post("/api/v1/owner/login", headers=csrf_headers(client), json=OWNER)
     assert started.status_code == 200
     body = started.json()
-    assert body["status"] == "enroll" and body["secret"] and "token" not in body
-    assert client.post("/api/v1/owner/totp", headers=csrf_headers(client),
-                       json={"challenge": body["challenge"], "code": "000000"}).status_code == 401
-    assert client.get("/api/v1/admin/shops").status_code == 401
-    code = pyotp.TOTP(body["secret"]).now()
-    confirmed = client.post("/api/v1/owner/totp", headers=csrf_headers(client),
-                            json={"challenge": body["challenge"], "code": code})
-    assert confirmed.status_code == 200 and confirmed.json()["token"].startswith("pco_")
-    assert SESSION_COOKIE in confirmed.headers.get("set-cookie", "")
-    assert "HttpOnly" in confirmed.headers.get("set-cookie", "")
-    # Cookie alone, without the bearer header, can read. A mutation without CSRF cannot.
+    assert body["status"] == "ok" and body["token"].startswith("pco_")
+    assert "secret" not in body
+    assert SESSION_COOKIE in started.headers.get("set-cookie", "")
+    assert "HttpOnly" in started.headers.get("set-cookie", "")
     client.headers.clear()
     assert client.get("/api/v1/admin/shops").status_code == 200
     assert client.post("/api/v1/owner/logout").status_code == 403
@@ -36,7 +27,7 @@ def test_mfa_enrollment_wrong_code_and_cookie_session(client, db_engine):
     assert client.get("/api/v1/admin/shops").status_code == 401
 
 
-def test_second_sign_in_asks_for_a_code_not_a_new_secret(client):
+def test_second_sign_in_is_still_password_only(client):
     from app.models.db import SessionLocal
     from app.services.accounts import create_owner
 
@@ -50,7 +41,7 @@ def test_second_sign_in_asks_for_a_code_not_a_new_secret(client):
     client.cookies.clear()
     started = client.post("/api/v1/owner/login", headers=csrf_headers(client),
                           json={"email": "again@example.test", "password": OWNER["password"]})
-    assert started.json()["status"] == "totp" and "secret" not in started.json()
+    assert started.json()["status"] == "ok" and "secret" not in started.json()
 
 
 def test_login_rate_limit(client):
