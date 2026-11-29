@@ -150,6 +150,9 @@ ipcMain.handle("pharmacare:print", async (event) => {
 });
 
 app.whenReady().then(async () => {
+  if (process.platform === "darwin" && app.dock) {
+    app.dock.setIcon(path.join(__dirname, "schwabe-app-icon.png"));
+  }
   if (!isDev) {
     try {
       await startBackend();

@@ -1,6 +1,6 @@
 {
   "name": "pharmacare-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "PharmaCare desktop app for inventory and prescriptions",
   "author": "Thirumalai",
@@ -21,13 +21,16 @@
     "extraResources": [
       { "from": "../backend/dist/pharmacare-backend.exe", "to": "backend/pharmacare-backend.exe" }
     ],
-    "win": { "target": ["nsis"], "icon": "public/schwabe-app-icon.png", "signAndEditExecutable": false },
+    "win": { "target": ["nsis"], "icon": "build/icon.ico" },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false,
-      "shortcutName": "Pharmacy Manager"
+      "shortcutName": "Pharmacy Manager",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     }
   },
   "dependencies": {
