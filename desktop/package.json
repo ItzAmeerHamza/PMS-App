@@ -1,6 +1,6 @@
 {
   "name": "pharmacare-desktop",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "PharmaCare desktop app for inventory and prescriptions",
   "author": "Thirumalai",

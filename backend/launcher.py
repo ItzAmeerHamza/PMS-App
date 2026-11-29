@@ -35,7 +35,14 @@ def main() -> int:
         raise SystemExit(2)
     requested = int(os.environ.get("PHARMACARE_PORT", "8000"))
     port = chosen_port(host, requested)
-    print(f"PHARMACARE_READY port={port}", flush=True)
+    ready_file = os.environ.get("PHARMACARE_READY_FILE")
+    if ready_file:
+        with open(ready_file, "w", encoding="ascii") as handle:
+            handle.write(str(port))
+    try:
+        print(f"PHARMACARE_READY port={port}", flush=True)
+    except Exception:
+        pass
 
     import uvicorn
 
