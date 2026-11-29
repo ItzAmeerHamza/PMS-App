@@ -58,6 +58,13 @@ async def lifespan(_app: FastAPI):
             seed_if_empty(db)
         finally:
             db.close()
+    from ..auth.service import ensure_default_manager
+
+    db = SessionLocal()
+    try:
+        ensure_default_manager(db)
+    finally:
+        db.close()
     worker = get_worker() if autostart_enabled() else None
     if worker is not None:
         worker.start()

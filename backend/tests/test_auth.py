@@ -72,6 +72,17 @@ def test_legacy_pbkdf2_hash_still_signs_in_and_is_upgraded(db_path):
         assert again.status_code == 200
 
 
+def test_installed_app_opens_with_the_shop_manager(data_dir, monkeypatch):
+    monkeypatch.setenv("PHARMACARE_ENV", "production")
+    with start_client() as client:
+        status = client.get("/api/v1/auth/setup").json()
+        assert status["needs_setup"] is False
+        assert status["pharmacy_name"] == "Shouabay Homepathic"
+        good = client.post("/api/v1/auth/login", json={"username": "manager", "password": "Shouabay-2026"})
+        assert good.status_code == 200
+        assert good.json()["username"] == "manager"
+
+
 def test_source_tree_has_no_hard_coded_manager_password():
     roots = [REPO / "backend" / "src", REPO / "backend" / "migrations", REPO / "desktop" / "src", REPO / "desktop" / "electron"]
     forbidden = re.compile(r"store123|MANAGER_PASSWORD")

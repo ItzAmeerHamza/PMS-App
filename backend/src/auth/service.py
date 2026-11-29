@@ -21,6 +21,10 @@ LOGIN_MAX_FAILURES = 8
 
 _login_failures: dict[str, list[float]] = {}
 
+# Installed shops start with this manager. The password is not stored here.
+DEFAULT_MANAGER_USERNAME = "manager"
+DEFAULT_MANAGER_HASH = "$argon2id$v=19$m=65536,t=3,p=4$zmdIPnTuiITr2S5UtVF7MQ$UAVmwHZYMdjTIaFSg6R9Y1zTwrczWtbHR5ge11Db9C4"
+
 # Argon2id with argon2-cffi's defaults (RFC 9106 low-memory profile).
 _hasher = PasswordHasher()
 
@@ -248,6 +252,37 @@ def setup_status(db: Session) -> dict:
         "has_pharmacy": pharmacy is not None,
         "pharmacy_name": pharmacy.name if pharmacy else None,
     }
+
+
+def ensure_default_manager(db: Session) -> None:
+    """On an installed app with no manager yet, create the shop and its manager.
+
+    Development and tests stay on the setup screen. An existing manager is left as-is.
+    """
+    from ..core.paths import is_production
+
+    if not is_production():
+        return
+    if db.query(models.Staff.id).filter(models.Staff.role == MANAGER_ROLE, models.Staff.is_active.is_(True)).first():
+        return
+    with business_transaction(db):
+        pharmacy = db.query(models.Pharmacy).order_by(models.Pharmacy.id).first()
+        if pharmacy is None:
+            pharmacy = models.Pharmacy(name="Shouabay Homepathic", address="Kachehrey Road Chiniot")
+            db.add(pharmacy)
+            db.flush()
+            record_audit(db, "pharmacy.created", pharmacy_id=pharmacy.id, entity_type="pharmacy", entity_public_id=pharmacy.public_id)
+        staff = models.Staff(
+            pharmacy_id=pharmacy.id,
+            full_name="Store manager",
+            username=DEFAULT_MANAGER_USERNAME,
+            password_hash=DEFAULT_MANAGER_HASH,
+            role=MANAGER_ROLE,
+            is_active=True,
+        )
+        db.add(staff)
+        db.flush()
+        record_audit(db, "auth.setup", pharmacy_id=pharmacy.id, staff_id=staff.id, entity_type="staff")
 
 
 def first_run_setup(db: Session, payload) -> dict:
